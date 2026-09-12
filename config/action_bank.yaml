@@ -1,0 +1,74 @@
+# Action Bank
+#
+# This is the list of possible urban interventions an agent can apply to a
+# district. `cells` is the [min, max]
+# number of grid cells the action occupies/requires.
+#
+# NOT included here (intentionally - this is the part your team designs
+# and implements): the effect of each action on the district's criteria
+# vector delta(a) = [dE, dP, dA, dL, dS]. That belongs in
+# agents/agent_behavior.py (apply_action / select_action), and should be
+# justified in your report.
+
+commercial_features:
+  - name: "Add Shop"
+    cells: [1, 1]
+    description: "Adds small commercial activity to a cell"
+  - name: "Build Commercial Center"
+    cells: [3, 5]
+    description: "Creates a dense commercial cluster across adjacent cells"
+  - name: "Remove Shop"
+    cells: [1, 1]
+    description: "Removes an existing commercial feature"
+
+residential_features:
+  - name: "Add Residential Building"
+    cells: [1, 3]
+    description: "Increases population density and housing availability"
+  - name: "Remove Residential Building"
+    cells: [1, 1]
+    description: "Reduces residential density"
+
+industrial_features:
+  - name: "Build Industrial Zone"
+    cells: [4, 6]
+    description: "Introduces large-scale industrial activity"
+  - name: "Remove Industrial Unit"
+    cells: [1, 1]
+    description: "Reduces industrial presence"
+
+service_features:
+  - name: "Add School"
+    cells: [2, 3]
+    description: "Improves access to education services"
+  - name: "Add Hospital"
+    cells: [3, 5]
+    description: "Improves healthcare availability"
+  - name: "Remove School"
+    cells: [1, 1]
+    description: "Removes an education facility"
+  - name: "Remove Hospital"
+    cells: [1, 1]
+    description: "Removes a healthcare facility"
+
+accessibility_features:
+  - name: "Add Public Transport Hub"
+    cells: [1, 2]
+    description: "Enhances connectivity and mobility"
+  - name: "Expand Road Access"
+    cells: [2, 3]
+    description: "Improves road infrastructure and movement"
+  - name: "Remove Road Access"
+    cells: [1, 1]
+    description: "Reduces accessibility in the area"
+
+environmental_green_features:
+  - name: "Develop Urban Park"
+    cells: [3, 6]
+    description: "Adds green space and recreational area"
+  - name: "Create Green Corridor"
+    cells: [2, 4]
+    description: "Connects green areas across cells"
+  - name: "Remove Green Area"
+    cells: [1, 1]
+    description: "Removes environmental feature"

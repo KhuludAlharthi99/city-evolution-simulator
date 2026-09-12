@@ -1,0 +1,420 @@
+"""
+Shared contracts for the City Evolution Simulator.
+
+These data structures and abstract base classes are derived directly from
+the capstone report (Section 4.2 - System Components). They define WHAT
+each module must produce, not HOW - the actual formulas, the action bank
+effects, and the cultural evolution mechanics are left for each module's
+owner to implement.
+
+Every method below raises NotImplementedError with a pointer to the report
+section/table/equation it corresponds to. Replace the body - keep the
+signature - so the rest of the pipeline (simulation.py) keeps working.
+
+Changing a signature here is a team decision (see CONTRIBUTING.md).
+"""
+
+from __future__ import annotations
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+
+# ---------------------------------------------------------------------------
+# Constants from the report
+# ---------------------------------------------------------------------------
+
+LAND_USE_TYPES = ["residential", "commercial", "industrial", "green", "mixed_use"]
+
+# Table 4.2 - Agent Preference Weights for Urban Criteria (E, P, A, L, S)
+AGENT_PERSONAS = [
+    "economic_growth",
+    "residential_wellbeing",
+    "mobility_oriented",
+    "green",
+    "industrial_productivity",
+]
+
+# Table 4.3 - Action Bank category names (effects are NOT defined here -
+# that's the Agent Behavior module's job, see AgentBehaviorBase.apply_action)
+ACTION_CATEGORIES = [
+    "commercial_features",
+    "residential_features",
+    "industrial_features",
+    "service_features",
+    "accessibility_features",
+    "environmental_green_features",
+]
+
+
+# ---------------------------------------------------------------------------
+# Shared data structures
+# ---------------------------------------------------------------------------
+
+@dataclass
+class AgentSetup:
+    """User-configured setup for one district agent (Section 4.2.2, Figure 4.8).
+
+    Produced by the User Interaction / Scenario Configuration modules.
+    """
+    agent_type: str              # one of AGENT_PERSONAS
+    district_id: int
+    influence_rate: float        # 0..1 - Section 4.2.5
+    resistance_rate: float       # 0..1 - Section 4.2.5
+    user_criteria_weights: Optional[dict] = None  # optional user override of
+    # {"E":.., "P":.., "A":.., "L":.., "S":..} used in Wfinal = a*Wagent + (1-a)*Wuser
+
+
+@dataclass
+class ScenarioConfig:
+    """Parameters that fully describe one simulation run (Section 4.2.2).
+
+    TODO (Scenario Configuration module owner): decide the exact set of
+    fields you need to represent the three input categories described in
+    Section 4.2.2:
+      1) Map input (city map / OSM source)
+      2) Agent behavior inputs (agent-to-district assignment, criteria
+         preferences)
+      3) Cultural evolution inputs (influence_rate, resistance_rate per
+         agent)
+    The fields below are a starting point taken from the report - add /
+    adjust as needed, and update ScenarioConfigBase.validate() accordingly.
+    """
+    map_source: str = ""              # path to city map / OSM extract
+    grid_rows: int = 15               # Section 4.2: 15x15 grid, 225 cells
+    grid_cols: int = 15
+    num_districts: int = 5            # Section 4.2: 5 districts, 1 agent each
+    max_iterations: int = 30          # Section 4.2.4.4: "after 30 iteration"
+    alpha: float = 0.5                # Wfinal = alpha*Wagent + (1-alpha)*Wuser
+    random_seed: int = 42
+    agents: list = field(default_factory=list)  # list[AgentSetup], one per district
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class Cell:
+    """One grid cell (Section 4.2.3)."""
+    row: int
+    col: int
+    land_use: Optional[str] = None    # one of LAND_USE_TYPES, or None until classified
+    # Raw spatial features used for classification - Table 4.1. Populate the
+    # keys your fallback classifier (or OSM extraction) actually uses, e.g.:
+    # "num_shops", "dist_to_main_road", "num_buildings", "num_schools",
+    # "num_mosques", "num_clinics", "dist_to_center", "num_parks"
+    features: dict = field(default_factory=dict)
+
+
+@dataclass
+class District:
+    """A group of cells managed by one agent (Section 4.2.4.1).
+
+    `state` should hold the criteria vector Xi = [E, P, A, L, S] once
+    computed by the Agent Behavior module.
+    """
+    district_id: int
+    cell_coords: list = field(default_factory=list)   # list[(row, col)]
+    state: dict = field(default_factory=dict)          # {"E":.., "P":.., "A":.., "L":.., "S":..}
+
+
+@dataclass
+class DistrictAgent:
+    """One of the five district-managing agents (Section 4.2.4.2, Table 4.2).
+
+    `personality_weights` = the fixed base weights for this agent's persona
+    (Table 4.2). `belief_weights` = the agent's current (possibly
+    culturally-influenced) weights - this is the agent's "belief space"
+    from Section 4.2.5 / Figure 4.3. They start out equal to
+    personality_weights and may drift due to cultural evolution.
+    """
+    agent_id: int
+    agent_type: str                 # one of AGENT_PERSONAS
+    district_id: int
+    personality_weights: dict = field(default_factory=dict)  # Table 4.2 row, fixed
+    belief_weights: dict = field(default_factory=dict)        # mutable belief space
+    influence_rate: float = 0.0
+    resistance_rate: float = 0.0
+    current_action: Optional[str] = None   # name of the last action applied
+
+
+@dataclass
+class CityState:
+    """The full city grid + district partitioning at a point in time."""
+    rows: int
+    cols: int
+    cells: list                      # 2D list[Cell], cells[row][col]
+    districts: list = field(default_factory=list)   # list[District]
+    step: int = 0
+
+
+@dataclass
+class SimulationState:
+    """Full snapshot passed between modules each tick / round."""
+    city: CityState
+    agents: list                     # list[DistrictAgent]
+    step: int
+    metrics: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Component 1 - User Interaction  (Section 4.2.1)
+# ---------------------------------------------------------------------------
+
+class UserInteractionBase(ABC):
+    """Collects map + scenario input from the user and reports results back.
+
+    The report's prototypes (Figures 4.7-4.9) describe a 3-step flow:
+    Upload Map -> Agent Configuration -> Results.
+    """
+
+    @abstractmethod
+    def collect_map_input(self) -> str:
+        """Return the path/handle to the city map the user uploaded
+        (Figure 4.7). This is what ScenarioConfig.map_source should be set
+        to."""
+        raise NotImplementedError("TODO: implement map upload/selection (Section 4.2.1, Figure 4.7)")
+
+    @abstractmethod
+    def collect_agent_setup(self) -> list:
+        """Return a list[AgentSetup] describing how the user assigned each
+        of the 5 agent personas to districts, and set their influence /
+        resistance rates and urban-criteria preferences (Figure 4.8,
+        Section 4.2.2)."""
+        raise NotImplementedError("TODO: implement agent configuration screen (Section 4.2.2, Figure 4.8)")
+
+    @abstractmethod
+    def on_round(self, state: SimulationState) -> None:
+        """Called once per simulation round; show progress."""
+        raise NotImplementedError("TODO: implement progress reporting")
+
+    @abstractmethod
+    def display_results(self, initial_state: SimulationState, final_state: SimulationState,
+                         summary: dict) -> None:
+        """Display before/after maps and metrics (Figure 4.9, Section 4.2.6)."""
+        raise NotImplementedError("TODO: implement results screen (Section 4.2.6, Figure 4.9)")
+
+
+# ---------------------------------------------------------------------------
+# Component 2 - Scenario Configuration  (Section 4.2.2)
+# ---------------------------------------------------------------------------
+
+class ScenarioConfigBase(ABC):
+    """Turns raw user input (map + agent setup) into a validated ScenarioConfig."""
+
+    @abstractmethod
+    def build_config(self, map_source: str, agent_setups: list, overrides: dict) -> ScenarioConfig:
+        """Combine the map source, list[AgentSetup], and any extra overrides
+        (e.g. from a config file or CLI flags) into one ScenarioConfig."""
+        raise NotImplementedError("TODO: implement config assembly (Section 4.2.2)")
+
+    @abstractmethod
+    def validate(self, config: ScenarioConfig) -> None:
+        """Raise ValueError if config is invalid. At minimum, check:
+        - exactly num_districts agents are assigned, one per district
+        - influence_rate / resistance_rate are within [0, 1]
+        - alpha is within [0, 1]
+        - grid_rows * grid_cols is evenly divisible by num_districts
+          (Section 4.2: 15x15 grid / 5 districts = 45 cells each)
+        """
+        raise NotImplementedError("TODO: implement validation (Section 4.2.2)")
+
+
+# ---------------------------------------------------------------------------
+# Component 3 - City Environment Generation  (Section 4.2.3)
+# ---------------------------------------------------------------------------
+
+class CityEnvironmentBase(ABC):
+    """Builds and evolves the grid-based city environment."""
+
+    @abstractmethod
+    def generate(self, config: ScenarioConfig) -> CityState:
+        """Build the initial CityState:
+        1. Create a grid_rows x grid_cols grid of Cells and partition it
+           into config.num_districts contiguous Districts (report uses 5
+           districts of 3 consecutive rows each for the 15x15 case, but
+           don't hardcode this if you support other grid sizes).
+        2. Classify every cell's land_use using the two-stage process from
+           Section 4.2.3:
+             a) Stage 1 - if OSM land-use data is available for
+                config.map_source, use the OSM tag occupying the largest
+                area within the cell.
+             b) Stage 2 (fallback) - for cells without OSM data, score each
+                land-use category using the spatial features in Table 4.1
+                (num_shops, dist_to_main_road, num_buildings, num_schools,
+                num_mosques, num_clinics, dist_to_center, num_parks) and
+                assign the highest-scoring category, or "mixed_use" if no
+                category clearly dominates.
+        """
+        raise NotImplementedError("TODO: implement grid + land-use generation (Section 4.2.3, Table 4.1)")
+
+    @abstractmethod
+    def apply_cell_changes(self, city: CityState, cell_coords: list, feature_changes: dict) -> CityState:
+        """Apply a set of feature changes to the given cells (e.g. add a
+        shop, remove a school) and re-run the classification process so
+        cell.land_use reflects the new features. Called by the Agent
+        Behavior module when it executes an action from the action bank
+        (Table 4.3)."""
+        raise NotImplementedError("TODO: implement cell feature updates + reclassification (Section 4.2.3, 4.2.4.4)")
+
+
+# ---------------------------------------------------------------------------
+# Component 4 - Agent Behavior Processing  (Section 4.2.4)
+# ---------------------------------------------------------------------------
+
+class AgentBehaviorBase(ABC):
+    """Creates the five district agents and drives their planning decisions."""
+
+    @abstractmethod
+    def initialize_agents(self, config: ScenarioConfig, city: CityState) -> list:
+        """Create one DistrictAgent per entry in config.agents. Set
+        personality_weights from Table 4.2 based on agent_type, and
+        initialize belief_weights = personality_weights (no cultural
+        influence has happened yet)."""
+        raise NotImplementedError("TODO: implement agent creation from Table 4.2 personas (Section 4.2.4.2)")
+
+    @abstractmethod
+    def compute_district_state(self, district: District, city: CityState) -> dict:
+        """Compute the criteria vector Xi = [E, P, A, L, S] for this
+        district by averaging per-cell feature indicators across all cells
+        in the district (Section 4.2.4.1). Implement the five sub-formulas:
+          a. Economic Value:   Ei = CommercialRatio + ShopDensity + MainRoadAccessibility
+          b. Accessibility:    Ai = RoadDensity + IntersectionDensity + 1/(1+dist_center)
+          c. Pollution Level:  Pi = MainRoadExposure + IndustrialExposure - GreenCoverage
+          d. Service Avail.:   Si = SchoolAccess + HealthcareAccess + WorshipPlaceAccess
+                                     + CommercialAccess + ParkAccess
+          e. Livability:       Li = GreenCoverage + ResidentialRatio + ServiceAvailability - PollutionLevel
+        Return {"E":.., "P":.., "A":.., "L":.., "S":..} and also store it on
+        district.state.
+        """
+        raise NotImplementedError("TODO: implement criteria formulas a-e (Section 4.2.4.1)")
+
+    @abstractmethod
+    def compute_local_performance(self, agent: DistrictAgent, district_state: dict, config: ScenarioConfig) -> float:
+        """Compute Performance_i using the agent's blended weights:
+          Wfinal = alpha * Wagent + (1 - alpha) * Wuser
+          Performance_i = wE*E - wP*P + wA*A + wL*L + wS*S
+        Use agent.belief_weights (not personality_weights) as Wagent, since
+        belief_weights may have been shifted by cultural evolution."""
+        raise NotImplementedError("TODO: implement weighted performance formula (Section 4.2.4.3)")
+
+    @abstractmethod
+    def get_feasible_actions(self, district: District, city: CityState) -> list:
+        """Return the actions from the action bank (Table 4.3, see
+        config/action_bank.yaml for the reference list of action names,
+        categories, and cell-cost ranges) that this district currently has
+        enough free/appropriate cells to apply."""
+        raise NotImplementedError("TODO: implement feasibility check against Table 4.3 (Section 4.2.4.4)")
+
+    @abstractmethod
+    def select_action(self, agent: DistrictAgent, district: District, city: CityState,
+                       config: ScenarioConfig) -> Optional[str]:
+        """For each feasible action a, simulate its effect (delta(a)) on the
+        district state, recompute performance, and pick:
+            a* = argmax_a  Performance(X_i + delta(a)) - Performance(X_i)
+        Return None (no action) if no action improves performance. This
+        selection also needs to be re-run whenever an agent's belief_weights
+        change during cultural evolution (Section 4.2.4.5)."""
+        raise NotImplementedError("TODO: implement action selection / argmax (Section 4.2.4.4)")
+
+    @abstractmethod
+    def apply_action(self, action_name: str, agent: DistrictAgent, district: District,
+                      city: CityState) -> CityState:
+        """Translate the chosen action into concrete cell feature changes
+        (e.g. "Add Shop" -> increment num_shops on one cell in the
+        district) and call CityEnvironmentBase.apply_cell_changes so the
+        environment module reclassifies affected cells."""
+        raise NotImplementedError("TODO: implement action -> cell feature mapping (Table 4.3)")
+
+
+# ---------------------------------------------------------------------------
+# Component 5 - Cultural Evolution  (Section 4.2.5, Algorithm 1)
+# ---------------------------------------------------------------------------
+
+class CulturalEvolutionBase(ABC):
+    """Implements the belief-space influence/resistance mechanism (Algorithm 1)."""
+
+    @abstractmethod
+    def get_neighbors(self, agent: DistrictAgent, agents: list, city: CityState) -> list:
+        """Return the DistrictAgents managing districts spatially adjacent
+        to `agent`'s district (Section 4.2.5: "agent interacts only with
+        agents controlling neighboring districts")."""
+        raise NotImplementedError("TODO: implement spatial-adjacency neighbor lookup (Section 4.2.5)")
+
+    @abstractmethod
+    def apply_influence(self, agent: DistrictAgent, neighbors: list) -> dict:
+        """For each neighbor with a higher influence_rate than `agent`,
+        temporarily shift agent.belief_weights toward that neighbor's
+        criterion of priority (Figure 4.3: "belief space" update). Return
+        the new belief_weights dict (don't mutate in place - let the
+        caller decide when to commit it)."""
+        raise NotImplementedError("TODO: implement belief-space influence update (Section 4.2.5, Figure 4.3)")
+
+    @abstractmethod
+    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict) -> bool:
+        """Decide whether the agent actually adopts `new_belief_weights`
+        (and therefore may pick a new action) based on its resistance_rate.
+        High resistance -> more likely to keep its current behavior even
+        after being influenced. Return True if the change should be
+        committed."""
+        raise NotImplementedError("TODO: implement resistance check (Section 4.2.5)")
+
+    @abstractmethod
+    def step(self, agents: list, city: CityState, config: ScenarioConfig) -> list:
+        """Run one full round of Algorithm 1 for every agent:
+          1. agents interact with nearby agents (get_neighbors)
+          2. agents exchange beliefs / more-influential agents affect
+             others' belief spaces (apply_influence)
+          3. agents decide whether to update behavior based on belief space
+             and resistance rate (apply_resistance)
+        Return the updated list[DistrictAgent]. Note: this only updates
+        belief_weights - re-running action selection with the new weights
+        is the Agent Behavior module's job (see select_action)."""
+        raise NotImplementedError("TODO: implement Algorithm 1 main loop (Section 4.2.5)")
+
+
+# ---------------------------------------------------------------------------
+# Component 6 - Result Visualization  (Section 4.2.6, 5.3.1)
+# ---------------------------------------------------------------------------
+
+class VisualizationBase(ABC):
+    """Renders the city grid and computes the map-level / agent-level metrics."""
+
+    @abstractmethod
+    def render_map(self, city: CityState, title: str) -> Any:
+        """Render one city grid as a color-coded land-use map (Table 5.1
+        color scheme: residential=yellow, commercial=blue, industrial=grey,
+        green=green, mixed=red). Used for both the "before" and "after"
+        maps (Figures 5.1 / 5.2, 4.9)."""
+        raise NotImplementedError("TODO: implement land-use map rendering (Section 4.2.6, Table 5.1)")
+
+    @abstractmethod
+    def compute_clustering_index(self, city: CityState) -> float:
+        """Spatial Clustering Index (Section 5.3.1):
+            CI = (# same-type neighboring cell pairs) / (total # neighboring cell pairs)
+        Returns a value in [0, 1]."""
+        raise NotImplementedError("TODO: implement clustering index formula (Section 5.3.1)")
+
+    @abstractmethod
+    def compute_land_use_distribution(self, city: CityState) -> dict:
+        """Land-Use Distribution (Table 5.4):
+            LU_k = (# cells of type k) / (total # cells) * 100
+        Return {"residential": .., "commercial": .., "industrial": ..,
+        "green": .., "mixed_use": ..} as percentages."""
+        raise NotImplementedError("TODO: implement land-use percentage formula (Section 5.3.1, eq. 5.1)")
+
+    @abstractmethod
+    def compute_diversity_convergence(self, agents: list) -> dict:
+        """Agent-level behavioral metrics (Section 5.3.1):
+          - pairwise Euclidean distance between agents' belief_weights
+            vectors (E,P,A,L,S)
+          - Diversity = average pairwise distance across all agent pairs
+          - Convergence = 1 / (1 + Diversity)
+        Return {"diversity": .., "convergence": ..}."""
+        raise NotImplementedError("TODO: implement Euclidean distance / diversity / convergence formulas (Section 5.3.1)")
+
+    @abstractmethod
+    def render_summary(self, history: list) -> Any:
+        """Called at the end with the full list[SimulationState] history.
+        Produce the before/after maps plus all metrics above, save/export
+        them, and return whatever handle (paths, figure objects) the UI
+        module needs to display results (Figure 4.9)."""
+        raise NotImplementedError("TODO: implement full results summary (Section 4.2.6, 5.2, 5.3.1)")

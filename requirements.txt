@@ -1,0 +1,11 @@
+# Technology stack per report Section 5.1.3
+numpy>=1.26
+pandas>=2.2
+matplotlib>=3.8
+pyyaml>=6.0
+
+# Spatial data / GIS (Section 5.1.3) - uncomment once you start real OSM extraction
+# osmnx>=1.9
+# geopandas>=0.14
+
+pytest>=8.0

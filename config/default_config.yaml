@@ -1,0 +1,36 @@
+# Default scenario configuration.
+# See ScenarioConfig in src/city_evolution_simulator/interfaces.py for field
+# meanings.
+
+map_source: ""            # TODO: path to city map / OSM extract, or leave
+                           # blank to synthetically generate a random grid
+                           # for early testing
+grid_rows: 15
+grid_cols: 15
+num_districts: 5
+max_iterations: 30
+alpha: 0.5
+random_seed: 42
+
+
+agents:
+  - agent_type: economic_growth
+    district_id: 0
+    influence_rate: 0.5
+    resistance_rate: 0.5
+  - agent_type: residential_wellbeing
+    district_id: 1
+    influence_rate: 0.5
+    resistance_rate: 0.5
+  - agent_type: mobility_oriented
+    district_id: 2
+    influence_rate: 0.5
+    resistance_rate: 0.5
+  - agent_type: green
+    district_id: 3
+    influence_rate: 0.5
+    resistance_rate: 0.5
+  - agent_type: industrial_productivity
+    district_id: 4
+    influence_rate: 0.5
+    resistance_rate: 0.5
