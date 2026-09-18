@@ -36,6 +36,7 @@ AGENT_PERSONAS = [
 ]
 
 # Table 4.3 - Action Bank category names (effects are NOT defined here -
+# that's the Agent Behavior module's job, see AgentBehaviorBase.apply_action)
 ACTION_CATEGORIES = [
     "commercial_features",
     "residential_features",
@@ -305,15 +306,23 @@ class AgentBehaviorBase(ABC):
     """Creates the five district agents and drives their planning decisions."""
 
     @abstractmethod
-    def initialize_agents(self, config: ScenarioConfig, city: CityState) -> list:
+    def initialize_agents(self, config: ScenarioConfig, city: CityState) -> list[DistrictAgent]:
         """Create one DistrictAgent per entry in config.agents. Set
         personality_weights from Table 4.2 based on agent_type, and
         initialize belief_weights = personality_weights (no cultural
-        influence has happened yet)."""
+        influence has happened yet).
+
+        Initialize each agent using:
+        - its agent type and assigned district
+        - predefined personality weights
+        - user preference weights
+        - influence and resistance rates
+        - neighboring agents
+        """
         raise NotImplementedError("TODO: implement agent creation from Table 4.2 personas (Section 4.2.4.2)")
 
     @abstractmethod
-    def compute_district_state(self, district: District, city: CityState) -> dict:
+    def compute_urban_criteria(self, district: District, city: CityState) -> dict[str, float]:
         """Compute the criteria vector Xi = [E, P, A, L, S] for this
         district by averaging per-cell feature indicators across all cells
         in the district (Section 4.2.4.1). Implement the five sub-formulas:
@@ -325,46 +334,50 @@ class AgentBehaviorBase(ABC):
           e. Livability:       Li = GreenCoverage + ResidentialRatio + ServiceAvailability - PollutionLevel
         Return {"E":.., "P":.., "A":.., "L":.., "S":..} and also store it on
         district.state.
+
+        Store the resulting values in district.criteria and return them.
         """
         raise NotImplementedError("TODO: implement criteria formulas a-e (Section 4.2.4.1)")
 
     @abstractmethod
-    def compute_local_performance(self, agent: DistrictAgent, district_state: dict, config: ScenarioConfig) -> float:
+    def compute_local_performance(self, agent: DistrictAgent, criteria: dict[str, float], config: ScenarioConfig) -> float:
         """Compute Performance_i using the agent's blended weights:
           Wfinal = alpha * Wagent + (1 - alpha) * Wuser
           Performance_i = wE*E - wP*P + wA*A + wL*L + wS*S
         Use agent.belief_weights (not personality_weights) as Wagent, since
-        belief_weights may have been shifted by cultural evolution."""
+        belief_weights may have been shifted by cultural evolution.
+
+        """
         raise NotImplementedError("TODO: implement weighted performance formula (Section 4.2.4.3)")
 
     @abstractmethod
-    def get_feasible_actions(self, district: District, city: CityState) -> list:
-        """Return the actions from the action bank (Table 4.3, see
-        config/action_bank.yaml for the reference list of action names,
-        categories, and cell-cost ranges) that this district currently has
-        enough free/appropriate cells to apply."""
+    def get_feasible_actions(self, district: District, city: CityState) -> list[ActionChoice]:
+        """Generate all currently feasible action-location combinations
+        for the district.
+
+        Each ActionChoice contains:
+        - the action name
+        - the target cell(s)
+        - feature_changes: dict[str, float]
+
+        Only locations satisfying the action's spatial requirements
+        should be returned.
+        """
         raise NotImplementedError("TODO: implement feasibility check against Table 4.3 (Section 4.2.4.4)")
 
     @abstractmethod
-    def select_action(self, agent: DistrictAgent, district: District, city: CityState,
-                       config: ScenarioConfig) -> Optional[str]:
-        """For each feasible action a, simulate its effect (delta(a)) on the
-        district state, recompute performance, and pick:
-            a* = argmax_a  Performance(X_i + delta(a)) - Performance(X_i)
-        Return None (no action) if no action improves performance. This
-        selection also needs to be re-run whenever an agent's belief_weights
-        change during cultural evolution (Section 4.2.4.5)."""
-        raise NotImplementedError("TODO: implement action selection / argmax (Section 4.2.4.4)")
+    def select_action(self,agent: DistrictAgent,district: District,city: CityState,feasible_actions: list[ActionChoice],
+    current_performance: float,config: ScenarioConfig,environment: CityEnvironmentBase,) -> Optional[ActionChoice]:
+        
+        """Evaluate each feasible action-location combination on a temporary copy
+        of the city using CityEnvironment for cell updates and reclassification.
+        Return the action that gives the highest Local Performance improvement,
+        or None if no action improves the current performance.
 
-    @abstractmethod
-    def apply_action(self, action_name: str, agent: DistrictAgent, district: District,
-                      city: CityState) -> CityState:
-        """Translate the chosen action into concrete cell feature changes
-        (e.g. "Add Shop" -> increment num_shops on one cell in the
-        district) and call CityEnvironmentBase.apply_cell_changes so the
-        environment module reclassifies affected cells."""
-        raise NotImplementedError("TODO: implement action -> cell feature mapping (Table 4.3)")
-
+        This method is run again after cultural evolution if the agent's
+        personality weights change.
+        """
+        raise NotImplementedError("TODO: implement action selection ")
 
 # ---------------------------------------------------------------------------
 # Component 5 - Cultural Evolution  (Section 4.2.5, Algorithm 1)
