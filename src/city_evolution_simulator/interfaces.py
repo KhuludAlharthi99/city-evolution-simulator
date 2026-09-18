@@ -36,7 +36,6 @@ AGENT_PERSONAS = [
 ]
 
 # Table 4.3 - Action Bank category names (effects are NOT defined here -
-# that's the Agent Behavior module's job, see AgentBehaviorBase.apply_action)
 ACTION_CATEGORIES = [
     "commercial_features",
     "residential_features",
@@ -47,22 +46,43 @@ ACTION_CATEGORIES = [
 ]
 
 
+#Economic Value, Pollution Level, Accessibility, Livability, Service Availability
+URBAN_CRITERIA = ["E", "P", "A", "L", "S"]
+
+
+#spaital features to be extracted from the city map and used in the agent behavior module to calculate urban criteria
+SPATIAL_FEATURES = [
+    "shops",
+    "buildings",
+    "schools",
+    "hospitals",
+    "mosques",
+    "parks",
+    "roads",
+    "intersections",
+    "distance_to_main_road",
+    "distance_to_city_center",
+]
+
 # ---------------------------------------------------------------------------
 # Shared data structures
 # ---------------------------------------------------------------------------
 
 @dataclass
 class AgentSetup:
-    """User-configured setup for one district agent (Section 4.2.2, Figure 4.8).
+    """User-configured setup for one district agent before simulation begins (Section 4.2.2, Figure 4.8).
 
     Produced by the User Interaction / Scenario Configuration modules.
     """
+    agent_id: int
     agent_type: str              # one of AGENT_PERSONAS
     district_id: int
+    neighbor_ids: list[int]
     influence_rate: float        # 0..1 - Section 4.2.5
     resistance_rate: float       # 0..1 - Section 4.2.5
-    user_criteria_weights: Optional[dict] = None  # optional user override of
+    user_criteria_weights: dict #  user override of
     # {"E":.., "P":.., "A":.., "L":.., "S":..} used in Wfinal = a*Wagent + (1-a)*Wuser
+
 
 
 @dataclass
@@ -80,15 +100,18 @@ class ScenarioConfig:
     The fields below are a starting point taken from the report - add /
     adjust as needed, and update ScenarioConfigBase.validate() accordingly.
     """
-    map_source: str = ""              # path to city map / OSM extract
+    map_source: str              # path to city map / OSM extract
+    agents: list[AgentSetup]  # list[AgentSetup], one per district
+
     grid_rows: int = 15               # Section 4.2: 15x15 grid, 225 cells
     grid_cols: int = 15
     num_districts: int = 5            # Section 4.2: 5 districts, 1 agent each
     max_iterations: int = 30          # Section 4.2.4.4: "after 30 iteration"
     alpha: float = 0.5                # Wfinal = alpha*Wagent + (1-alpha)*Wuser
     random_seed: int = 42
-    agents: list = field(default_factory=list)  # list[AgentSetup], one per district
-    extra: dict = field(default_factory=dict)
+   
+   
+
 
 
 @dataclass
@@ -96,63 +119,81 @@ class Cell:
     """One grid cell (Section 4.2.3)."""
     row: int
     col: int
+    district_id: int
     land_use: Optional[str] = None    # one of LAND_USE_TYPES, or None until classified
     # Raw spatial features used for classification - Table 4.1. Populate the
     # keys your fallback classifier (or OSM extraction) actually uses, e.g.:
     # "num_shops", "dist_to_main_road", "num_buildings", "num_schools",
     # "num_mosques", "num_clinics", "dist_to_center", "num_parks"
-    features: dict = field(default_factory=dict)
+    features: dict[str, float] = field(default_factory=dict)
+
 
 
 @dataclass
 class District:
     """A group of cells managed by one agent (Section 4.2.4.1).
 
-    `state` should hold the criteria vector Xi = [E, P, A, L, S] once
+    `criteria` should hold the criteria vector Xi = [E, P, A, L, S] once
     computed by the Agent Behavior module.
     """
     district_id: int
     cell_coords: list = field(default_factory=list)   # list[(row, col)]
-    state: dict = field(default_factory=dict)          # {"E":.., "P":.., "A":.., "L":.., "S":..}
+    criteria: dict[str, float] = field(default_factory=dict)          # {"E":.., "P":.., "A":.., "L":.., "S":..}
+
+
+ 
+@dataclass
+class ActionChoice:
+    action_name: str
+    target_cells: list[tuple[int, int]]
+    feature_changes: dict[str, float]
 
 
 @dataclass
 class DistrictAgent:
-    """One of the five district-managing agents (Section 4.2.4.2, Table 4.2).
+    """One of the five district-managing agents-actual agent during the simulation (Section 4.2.4.2, Table 4.2).
 
     `personality_weights` = the fixed base weights for this agent's persona
-    (Table 4.2). `belief_weights` = the agent's current (possibly
+    (Table 4.2).
+     `belief_weights` = the agent's current (possibly
     culturally-influenced) weights - this is the agent's "belief space"
     from Section 4.2.5 / Figure 4.3. They start out equal to
     personality_weights and may drift due to cultural evolution.
     """
     agent_id: int
-    agent_type: str                 # one of AGENT_PERSONAS
+    agent_type: str
     district_id: int
-    personality_weights: dict = field(default_factory=dict)  # Table 4.2 row, fixed
-    belief_weights: dict = field(default_factory=dict)        # mutable belief space
-    influence_rate: float = 0.0
-    resistance_rate: float = 0.0
-    current_action: Optional[str] = None   # name of the last action applied
 
+    personality_weights: dict[str, float]
+    belief_weights: dict[str, float]
+    user_criteria_weights: dict[str, float]
+
+    influence_rate: float
+    resistance_rate: float
+    neighbor_ids: list[int]
+
+    initial_action: Optional[ActionChoice] = None
+    final_action: Optional[ActionChoice] = None
 
 @dataclass
 class CityState:
     """The full city grid + district partitioning at a point in time."""
     rows: int
     cols: int
-    cells: list                      # 2D list[Cell], cells[row][col]
-    districts: list = field(default_factory=list)   # list[District]
-    step: int = 0
+    cells: list[list[Cell]]                      # 2D list[Cell], cells[row][col]
+    districts: list[District]   # list[District]
+   
 
 
 @dataclass
 class SimulationState:
     """Full snapshot passed between modules each tick / round."""
     city: CityState
-    agents: list                     # list[DistrictAgent]
-    step: int
-    metrics: dict = field(default_factory=dict)
+    agents: list[DistrictAgent]                     # list[DistrictAgent]
+    step: int                                       # iteration step of simulation
+
+    metrics: dict[str, float] = field(default_factory=dict)    
+
 
 
 # ---------------------------------------------------------------------------
