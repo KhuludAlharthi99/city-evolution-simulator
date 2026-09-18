@@ -387,14 +387,14 @@ class CulturalEvolutionBase(ABC):
     """Implements the belief-space influence/resistance mechanism (Algorithm 1)."""
 
     @abstractmethod
-    def get_neighbors(self, agent: DistrictAgent, agents: list, city: CityState) -> list:
+    def get_neighbors( self, agent: DistrictAgent, agents: list[DistrictAgent],) -> list[DistrictAgent]:
         """Return the DistrictAgents managing districts spatially adjacent
         to `agent`'s district (Section 4.2.5: "agent interacts only with
         agents controlling neighboring districts")."""
         raise NotImplementedError("TODO: implement spatial-adjacency neighbor lookup (Section 4.2.5)")
 
     @abstractmethod
-    def apply_influence(self, agent: DistrictAgent, neighbors: list) -> dict:
+    def apply_influence(self, agent: DistrictAgent, neighbors: list[DistrictAgent])->dict[str, float]:
         """For each neighbor with a higher influence_rate than `agent`,
         temporarily shift agent.belief_weights toward that neighbor's
         criterion of priority (Figure 4.3: "belief space" update). Return
@@ -403,7 +403,7 @@ class CulturalEvolutionBase(ABC):
         raise NotImplementedError("TODO: implement belief-space influence update (Section 4.2.5, Figure 4.3)")
 
     @abstractmethod
-    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict) -> bool:
+    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict[str, float])->bool:
         """Decide whether the agent actually adopts `new_belief_weights`
         (and therefore may pick a new action) based on its resistance_rate.
         High resistance -> more likely to keep its current behavior even
@@ -412,14 +412,14 @@ class CulturalEvolutionBase(ABC):
         raise NotImplementedError("TODO: implement resistance check (Section 4.2.5)")
 
     @abstractmethod
-    def step(self, agents: list, city: CityState, config: ScenarioConfig) -> list:
+    def step( self, agents: list[DistrictAgent])->list[int]:
         """Run one full round of Algorithm 1 for every agent:
           1. agents interact with nearby agents (get_neighbors)
           2. agents exchange beliefs / more-influential agents affect
              others' belief spaces (apply_influence)
           3. agents decide whether to update behavior based on belief space
              and resistance rate (apply_resistance)
-        Return the updated list[DistrictAgent]. Note: this only updates
+        Return the IDs of agents whose belief_weights changed.
         belief_weights - re-running action selection with the new weights
         is the Agent Behavior module's job (see select_action)."""
         raise NotImplementedError("TODO: implement Algorithm 1 main loop (Section 4.2.5)")
