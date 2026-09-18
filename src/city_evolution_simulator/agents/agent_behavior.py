@@ -21,41 +21,43 @@ each action (delta on E/P/A/L/S) is NOT provided; that's for you to define
 and justify.
 """
 
+from typing import Optional
+
 from city_evolution_simulator.interfaces import (
     AgentBehaviorBase,
     DistrictAgent,
     District,
     CityState,
     ScenarioConfig,
+    ActionChoice,
+    CityEnvironmentBase,
 )
 
 
-class DistrictAgentBehavior(AgentBehaviorBase):
-    def initialize_agents(self, config: ScenarioConfig, city: CityState) -> list:
-        # See AgentBehaviorBase.initialize_agents (Section 4.2.4.2, Table 4.2)
+class DistrictAgentBehavior(AgentBehaviorBase):  
+    def initialize_agents(self,config: ScenarioConfig,city: CityState) -> list[DistrictAgent]:
+       # See AgentBehaviorBase.initialize_agents (Section 4.2.4.2, Table 4.2)
         raise NotImplementedError
 
-    def compute_district_state(self, district: District, city: CityState) -> dict:
-        # See AgentBehaviorBase.compute_district_state (Section 4.2.4.1, formulas a-e)
+
+    def compute_urban_criteria( self, district: District, city: CityState ) -> dict[str, float]:
+       # # See AgentBehaviorBase.compute_urban_criteria
         raise NotImplementedError
 
-    def compute_local_performance(self, agent: DistrictAgent, district_state: dict, config: ScenarioConfig) -> float:
+
+    def compute_local_performance( self, agent: DistrictAgent, criteria: dict[str, float], config: ScenarioConfig) -> float:
         # See AgentBehaviorBase.compute_local_performance (Section 4.2.4.3)
         raise NotImplementedError
 
-    def get_feasible_actions(self, district: District, city: CityState) -> list:
+
+    def get_feasible_actions(self,district: District,city: CityState ) -> list[ActionChoice]:
         # See AgentBehaviorBase.get_feasible_actions (Section 4.2.4.4, Table 4.3)
         raise NotImplementedError
 
-    def select_action(self, agent: DistrictAgent, district: District, city: CityState,
-                       config: ScenarioConfig):
-        # See AgentBehaviorBase.select_action (Section 4.2.4.4 - argmax over
-        # delta-performance; run up to config.max_iterations rounds; return
-        # None if no action improves performance)
-        raise NotImplementedError
 
-    def apply_action(self, action_name: str, agent: DistrictAgent, district: District,
-                      city: CityState) -> CityState:
-        # See AgentBehaviorBase.apply_action (Table 4.3 -> concrete cell
-        # feature changes, then call environment.apply_cell_changes)
+    def select_action( self, agent: DistrictAgent,district: District,city: CityState,feasible_actions: list[ActionChoice],
+        current_performance: float, config: ScenarioConfig, environment: CityEnvironmentBase,) -> Optional[ActionChoice]:
+     
+         # See AgentBehaviorBase.select_action
+        
         raise NotImplementedError
