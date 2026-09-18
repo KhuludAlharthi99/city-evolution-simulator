@@ -25,21 +25,28 @@ from city_evolution_simulator.interfaces import (
 )
 
 
+from city_evolution_simulator.interfaces import (
+    CulturalEvolutionBase,
+    DistrictAgent,
+   
+)
+
+
 class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
-    def get_neighbors(self, agent: DistrictAgent, agents: list, city: CityState) -> list:
+    def get_neighbors( self, agent: DistrictAgent, agents: list[DistrictAgent],) -> list[DistrictAgent]:
         # See CulturalEvolutionBase.get_neighbors (Section 4.2.5 - spatial
         # adjacency between districts)
         raise NotImplementedError
 
-    def apply_influence(self, agent: DistrictAgent, neighbors: list) -> dict:
+    def apply_influence(self, agent: DistrictAgent, neighbors: list[DistrictAgent],) -> dict[str, float]:
         # See CulturalEvolutionBase.apply_influence (Section 4.2.5, Figure 4.3)
         raise NotImplementedError
 
-    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict) -> bool:
+    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict[str, float])->bool:
         # See CulturalEvolutionBase.apply_resistance (Section 4.2.5)
         raise NotImplementedError
 
-    def step(self, agents: list, city: CityState, config: ScenarioConfig) -> list:
+    def step( self, agents: list[DistrictAgent])->list[int]:
         # See CulturalEvolutionBase.step (Algorithm 1, Section 4.2.5):
         #   for each agent:
         #     neighbors = get_neighbors(agent, agents, city)
