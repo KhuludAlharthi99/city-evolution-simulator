@@ -289,7 +289,7 @@ class CityEnvironmentBase(ABC):
         raise NotImplementedError("TODO: implement grid + land-use generation (Section 4.2.3, Table 4.1)")
 
     @abstractmethod
-    def apply_cell_changes(self, city: CityState, cell_coords: list, feature_changes: dict) -> CityState:
+    def apply_cell_changes(self, city: CityState, cell_coords: list[tuple[int, int]], feature_changes: dict[str, float]) -> CityState:
         """Apply a set of feature changes to the given cells (e.g. add a
         shop, remove a school) and re-run the classification process so
         cell.land_use reflects the new features. Called by the Agent
