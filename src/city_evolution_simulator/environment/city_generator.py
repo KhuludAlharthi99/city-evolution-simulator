@@ -30,6 +30,6 @@ class CityEnvironment(CityEnvironmentBase):
         #   4. For cells without OSM data, run the fallback scoring model (Stage 2).
         raise NotImplementedError
 
-    def apply_cell_changes(self, city: CityState, cell_coords: list, feature_changes: dict) -> CityState:
+    def apply_cell_changes(self, city: CityState, cell_coords: list[tuple[int, int]], feature_changes: dict[str, float]) -> CityState:
         # See CityEnvironmentBase.apply_cell_changes (Section 4.2.3, 4.2.4.4)
         raise NotImplementedError
