@@ -1,24 +1,17 @@
 """
 Agent Behavior Processing module.
 
-This is the largest module. It covers all five subsections:
-  1) Urban criteria computation      -> compute_district_state
-  2) Characterizing the agents        -> initialize_agents (Table 4.2)
-  3) Local performance calculation    -> compute_local_performance
-  4) Proposing an action              -> get_feasible_actions, select_action, apply_action
-  5) Handoff to cultural evolution    -> handled by simulation.py calling
-                                          cultural_evolution.step(), then
-                                          re-running select_action with the
-                                          agent's (possibly updated) belief_weights.
+This module controls the behavior of district agents in the city simulation.
 
-See AgentBehaviorBase in interfaces.py for the exact contract and formulas.
-The five agent personas and their Table 4.2 weights are provided as
-reference data in config/agent_personas.yaml - load them here rather than
-hardcoding.
-The action bank (Table 4.3: names, categories, cell-cost ranges) is
-provided as reference data in config/action_bank.yaml - the *effect* of
-each action (delta on E/P/A/L/S) is NOT provided; that's for you to define
-and justify.
+Each agent:
+1) Evaluates its district based on urban criteria.
+2) Calculates its local performance.
+3) Finds possible actions.
+4) Selects the most suitable action.
+5) Updates its behavior based on cultural evolution.
+
+The agent's behavior is influenced by its belief weights and the
+current state of its district.
 """
 
 from typing import Optional
@@ -34,30 +27,44 @@ from city_evolution_simulator.interfaces import (
 )
 
 
-class DistrictAgentBehavior(AgentBehaviorBase):  
-    def initialize_agents(self,config: ScenarioConfig,city: CityState) -> list[DistrictAgent]:
-       # See AgentBehaviorBase.initialize_agents (Section 4.2.4.2, Table 4.2)
+class DistrictAgentBehavior(AgentBehaviorBase):
+
+    def initialize_agents(
+        self, config: ScenarioConfig, city: CityState
+    ) -> list[DistrictAgent]:
+        """Create and initialize the district agents."""
         raise NotImplementedError
 
-
-    def compute_urban_criteria( self, district: District, city: CityState ) -> dict[str, float]:
-       # # See AgentBehaviorBase.compute_urban_criteria
+    def compute_urban_criteria(
+        self, district: District, city: CityState
+    ) -> dict[str, float]:
+        """Evaluate the district using urban criteria."""
         raise NotImplementedError
 
-
-    def compute_local_performance( self, agent: DistrictAgent, criteria: dict[str, float], config: ScenarioConfig) -> float:
-        # See AgentBehaviorBase.compute_local_performance (Section 4.2.4.3)
+    def compute_local_performance(
+        self,
+        agent: DistrictAgent,
+        criteria: dict[str, float],
+        config: ScenarioConfig
+    ) -> float:
+        """Calculate how well the agent is performing locally."""
         raise NotImplementedError
 
-
-    def get_feasible_actions(self,district: District,city: CityState ) -> list[ActionChoice]:
-        # See AgentBehaviorBase.get_feasible_actions (Section 4.2.4.4, Table 4.3)
+    def get_feasible_actions(
+        self, district: District, city: CityState
+    ) -> list[ActionChoice]:
+        """Return actions that the agent can perform in its district."""
         raise NotImplementedError
 
-
-    def select_action( self, agent: DistrictAgent,district: District,city: CityState,feasible_actions: list[ActionChoice],
-        current_performance: float, config: ScenarioConfig, environment: CityEnvironmentBase,) -> Optional[ActionChoice]:
-     
-         # See AgentBehaviorBase.select_action
-        
+    def select_action(
+        self,
+        agent: DistrictAgent,
+        district: District,
+        city: CityState,
+        feasible_actions: list[ActionChoice],
+        current_performance: float,
+        config: ScenarioConfig,
+        environment: CityEnvironmentBase,
+    ) -> Optional[ActionChoice]:
+        """Select an action based on the agent's beliefs and performance."""
         raise NotImplementedError
