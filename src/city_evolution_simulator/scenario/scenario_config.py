@@ -17,7 +17,7 @@ from city_evolution_simulator.interfaces import (
 
 
 class CityScenarioConfig(ScenarioConfigBase):
-    def build_config(self, map_source: str, agent_setups: list, overrides: dict) -> ScenarioConfig:
+    def build_config(self, map_source: str, agent_setups: list[AgentSetup], overrides: dict) -> ScenarioConfig:
         # See ScenarioConfigBase.build_config (Section 4.2.2)
         raise NotImplementedError
 

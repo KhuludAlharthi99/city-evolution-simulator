@@ -8,6 +8,7 @@ Since this module is UI-heavy, focus tests on the data it hands off
 
 import pytest
 from city_evolution_simulator.ui import CityUserInteraction
+from city_evolution_simulator.interfaces import  CityState, 
 
 
 def test_collect_map_input_returns_a_path_or_handle():
@@ -16,8 +17,14 @@ def test_collect_map_input_returns_a_path_or_handle():
         ui.collect_map_input()
 
 
+
 def test_collect_agent_setup_returns_five_agents():
     ui = CityUserInteraction()
+    city = CityState(
+        rows=15,
+        cols=15,
+        cells=[],
+        districts=[]
     with pytest.raises(NotImplementedError):
         ui.collect_agent_setup()
 

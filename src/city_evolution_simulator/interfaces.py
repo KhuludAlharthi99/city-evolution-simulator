@@ -102,7 +102,7 @@ class ScenarioConfig:
     adjust as needed, and update ScenarioConfigBase.validate() accordingly.
     """
     map_source: str              # path to city map / OSM extract
-    agents: list[AgentSetup]  # list[AgentSetup], one per district
+    agents: list[AgentSetup] = field(default_factory=list)  # list[AgentSetup], one per district
 
     grid_rows: int = 15               # Section 4.2: 15x15 grid, 225 cells
     grid_cols: int = 15
@@ -215,13 +215,17 @@ class UserInteractionBase(ABC):
         to."""
         raise NotImplementedError("TODO: implement map upload/selection (Section 4.2.1, Figure 4.7)")
 
+
     @abstractmethod
-    def collect_agent_setup(self) -> list:
-        """Return a list[AgentSetup] describing how the user assigned each
-        of the 5 agent personas to districts, and set their influence /
-        resistance rates and urban-criteria preferences (Figure 4.8,
-        Section 4.2.2)."""
-        raise NotImplementedError("TODO: implement agent configuration screen (Section 4.2.2, Figure 4.8)")
+    def preview_initial_map( self, city: CityState ) -> None:
+        """Display the processed initial city with district boundaries and classified cells before agent configuration."""
+        raise NotImplementedError
+
+
+    @abstractmethod
+    def collect_agent_setup( self, city: CityState, ) -> list[AgentSetup]:
+        """Collect the user's agent assignment, urban preferences, influence rate, and resistance rate for each district."""
+        raise NotImplementedError
 
     @abstractmethod
     def on_round(self, state: SimulationState) -> None:
@@ -241,15 +245,25 @@ class UserInteractionBase(ABC):
 
 class ScenarioConfigBase(ABC):
     """Turns raw user input (map + agent setup) into a validated ScenarioConfig."""
+    """Builds and validates the configuration for one simulation run."""
 
     @abstractmethod
-    def build_config(self, map_source: str, agent_setups: list, overrides: dict) -> ScenarioConfig:
+    def build_config( self,map_source: str,agent_setups: list[AgentSetup],overrides: dict ) -> ScenarioConfig:
+
         """Combine the map source, list[AgentSetup], and any extra overrides
         (e.g. from a config file or CLI flags) into one ScenarioConfig."""
+
+        """Build a ScenarioConfig from the map source, agent setups,
+        and optional overrides.
+
+        agent_setups may be empty when the configuration is first used
+        to generate and preview the initial city.
+        """
         raise NotImplementedError("TODO: implement config assembly (Section 4.2.2)")
 
     @abstractmethod
     def validate(self, config: ScenarioConfig) -> None:
+        """Validate the completed configuration before simulation starts."""
         """Raise ValueError if config is invalid. At minimum, check:
         - exactly num_districts agents are assigned, one per district
         - influence_rate / resistance_rate are within [0, 1]

@@ -13,7 +13,7 @@ screen. Implement your own front end here (CLI, web form, notebook widget,
 etc.) - the rest of the system only calls the methods below.
 """
 
-from city_evolution_simulator.interfaces import UserInteractionBase, SimulationState
+from city_evolution_simulator.interfaces import CityState, UserInteractionBase, SimulationState, AgentSetup
 
 
 class CityUserInteraction(UserInteractionBase):
@@ -24,9 +24,14 @@ class CityUserInteraction(UserInteractionBase):
         # See UserInteractionBase.collect_map_input (Section 4.2.1, Figure 4.7)
         raise NotImplementedError
 
-    def collect_agent_setup(self) -> list:
+    def preview_initial_map(self, city: CityState ) -> None:
+        # See UserInteractionBase.preview_initial_map (Section 4.2.1, Figure 4.7)
+        raise NotImplementedError
+
+    def collect_agent_setup(self, city: CityState) -> list[AgentSetup]:
         # See UserInteractionBase.collect_agent_setup (Section 4.2.2, Figure 4.8)
         raise NotImplementedError
+
 
     def on_round(self, state: SimulationState) -> None:
         # See UserInteractionBase.on_round
