@@ -398,45 +398,76 @@ class AgentBehaviorBase(ABC):
 # ---------------------------------------------------------------------------
 
 class CulturalEvolutionBase(ABC):
-    """Implements the belief-space influence/resistance mechanism (Algorithm 1)."""
+    """
+    Implements the belief-space influence/resistance mechanism.
+
+    Cultural evolution occurs in two stages:
+
+    1. Social influence updates agents' belief_weights.
+    2. After all interactions finish, resistance updates
+       personality_weights toward the final belief space.
+    """
 
     @abstractmethod
-    def get_neighbors( self, agent: DistrictAgent, agents: list[DistrictAgent],) -> list[DistrictAgent]:
-        """Return the DistrictAgents managing districts spatially adjacent
-        to `agent`'s district (Section 4.2.5: "agent interacts only with
-        agents controlling neighboring districts")."""
-        raise NotImplementedError("TODO: implement spatial-adjacency neighbor lookup (Section 4.2.5)")
+    def get_neighbors(self, agent: DistrictAgent,agents: list[DistrictAgent],) -> list[DistrictAgent]:
+        """
+        Return the DistrictAgents managing districts adjacent
+        to the given agent's district.
+
+        Neighbor relationships are stored in agent.neighbor_ids.
+        """
+        raise NotImplementedError
+
 
     @abstractmethod
-    def apply_influence(self, agent: DistrictAgent, neighbors: list[DistrictAgent])->dict[str, float]:
-        """For each neighbor with a higher influence_rate than `agent`,
-        temporarily shift agent.belief_weights toward that neighbor's
-        criterion of priority (Figure 4.3: "belief space" update). Return
-        the new belief_weights dict (don't mutate in place - let the
-        caller decide when to commit it)."""
-        raise NotImplementedError("TODO: implement belief-space influence update (Section 4.2.5, Figure 4.3)")
+    def apply_influence( self, agent: DistrictAgent, neighbors: list[DistrictAgent],) -> dict[str, float]:
+        """
+        Apply cultural influence from the given neighboring agent(s)
+        to agent's belief_weights.
+
+        Influence is probabilistic and may occur in both the main
+        and reverse directions.
+
+        Return the resulting belief_weights.
+        """
+        raise NotImplementedError
+
 
     @abstractmethod
-    def apply_resistance(self, agent: DistrictAgent, new_belief_weights: dict[str, float])->bool:
-        """Decide whether the agent actually adopts `new_belief_weights`
-        (and therefore may pick a new action) based on its resistance_rate.
-        High resistance -> more likely to keep its current behavior even
-        after being influenced. Return True if the change should be
-        committed."""
-        raise NotImplementedError("TODO: implement resistance check (Section 4.2.5)")
+    def apply_resistance(self,agent: DistrictAgent,new_belief_weights: dict[str, float],) -> bool:
+        """
+        Update agent.personality_weights toward its final belief space
+        according to the agent's resistance_rate.
+
+        Resistance is applied once after all social interactions in
+        the round are finished.
+
+        Return True if personality_weights changed.
+        """
+        raise NotImplementedError
+
 
     @abstractmethod
-    def step( self, agents: list[DistrictAgent])->list[int]:
-        """Run one full round of Algorithm 1 for every agent:
-          1. agents interact with nearby agents (get_neighbors)
-          2. agents exchange beliefs / more-influential agents affect
-             others' belief spaces (apply_influence)
-          3. agents decide whether to update behavior based on belief space
-             and resistance rate (apply_resistance)
-        Return the IDs of agents whose belief_weights changed.
-        belief_weights - re-running action selection with the new weights
-        is the Agent Behavior module's job (see select_action)."""
-        raise NotImplementedError("TODO: implement Algorithm 1 main loop (Section 4.2.5)")
+    def step(self,agents: list[DistrictAgent],) -> list[int]:
+        """
+        Run one complete cultural-evolution round.
+
+        During the social-interaction stage:
+        - each agent gets one opportunity to initiate an interaction
+        - it randomly selects one available neighboring agent
+        - the same pair cannot interact twice in the same round
+        - an agent may participate in multiple interactions with
+          different neighbors
+        - main and reverse influence are both possible
+        - belief_weights are updated sequentially
+
+        After all interactions:
+        - resistance is applied once to each affected agent
+        - personality_weights may change
+
+        Return the IDs of agents whose personality_weights changed.
+        """
+        raise NotImplementedError
 
 
 # ---------------------------------------------------------------------------
