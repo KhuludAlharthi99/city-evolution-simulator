@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+import random
+import geopandas as gpd
 
 
 @dataclass
@@ -28,7 +30,6 @@ class District:
 
         if pollution_level is not None:
             self.pollution_level = max(0, min(1, pollution_level))
-          import geopandas as gpd
 
 
 class MapLoader:
@@ -43,8 +44,6 @@ class MapLoader:
             city_map = city_map.set_crs("EPSG:4326")
 
         return city_map
-      import random
-from .district import District
 
 
 class CityEnvironment:
@@ -61,61 +60,34 @@ class CityEnvironment:
         self.districts = []
 
     def generate_districts(self, number_of_districts=10):
-
         self.districts = []
 
         for district_id in range(1, number_of_districts + 1):
-
             district = District(
                 district_id=district_id,
-
-                land_use=random.choice(
-                    self.LAND_USE_TYPES
-                ),
-
-                accessibility=round(
-                    random.uniform(0, 1), 2
-                ),
-
-                livability=round(
-                    random.uniform(0, 1), 2
-                ),
-
-                economic_value=round(
-                    random.uniform(0, 1), 2
-                ),
-
-                pollution_level=round(
-                    random.uniform(0, 1), 2
-                )
+                land_use=random.choice(self.LAND_USE_TYPES),
+                accessibility=round(random.uniform(0, 1), 2),
+                livability=round(random.uniform(0, 1), 2),
+                economic_value=round(random.uniform(0, 1), 2),
+                pollution_level=round(random.uniform(0, 1), 2)
             )
-
             self.districts.append(district)
 
         return self.districts
 
     def get_district(self, district_id):
-
         for district in self.districts:
-
             if district.district_id == district_id:
                 return district
-
         return None
 
     def change_land_use(self, district_id, land_use):
-
         if land_use not in self.LAND_USE_TYPES:
-            raise ValueError(
-                "Invalid land-use type."
-            )
+            raise ValueError("Invalid land-use type.")
 
         district = self.get_district(district_id)
-
         if district is None:
-            raise ValueError(
-                "District not found."
-            )
+            raise ValueError("District not found.")
 
         district.land_use = land_use
 
@@ -127,13 +99,9 @@ class CityEnvironment:
         economic_value=None,
         pollution_level=None
     ):
-
         district = self.get_district(district_id)
-
         if district is None:
-            raise ValueError(
-                "District not found."
-            )
+            raise ValueError("District not found.")
 
         district.update(
             accessibility,
@@ -143,9 +111,7 @@ class CityEnvironment:
         )
 
     def display(self):
-
         for district in self.districts:
-
             print(
                 f"District {district.district_id}: "
                 f"{district.land_use} | "
@@ -154,35 +120,21 @@ class CityEnvironment:
                 f"Economic={district.economic_value} | "
                 f"Pollution={district.pollution_level}"
             )
-          from .environment import CityEnvironment
-from .district import District
-from .map_loader import MapLoader
-from city_environment import (
-    CityEnvironment,
-    MapLoader
-)
 
 
 def main():
-
     # Load city map
     loader = MapLoader()
-
-    city_map = loader.load(
-        "data/city_map.geojson"
-    )
-
-    print(
-        f"City map loaded successfully: "
-        f"{len(city_map)} features"
-    )
+    
+    try:
+        city_map = loader.load("data/city_map.geojson")
+        print(f"City map loaded successfully: {len(city_map)} features")
+    except Exception as e:
+        print(f"Note: Could not load geojson file yet ({e}), proceeding with environment simulation...")
 
     # Create city environment
     environment = CityEnvironment()
-
-    environment.generate_districts(
-        number_of_districts=10
-    )
+    environment.generate_districts(number_of_districts=10)
 
     # Change district land use
     environment.change_land_use(
