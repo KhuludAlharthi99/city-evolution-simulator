@@ -98,3 +98,4 @@ def process_city_environment(file_path, city_name):
     grid.to_file(f"{city_name}_classified_grid.geojson", driver="GeoJSON")
 
 process_city_environment(file_path, city_name)
+pass
