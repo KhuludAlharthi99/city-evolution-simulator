@@ -4,98 +4,126 @@ Tests for the City Environment Generation module.
 Fill in assertions once CityEnvironment.generate / apply_cell_changes are
 implemented.
 """
-
+from __future__ import annotations
 import geopandas as gpd
-import pandas as pd
-from shapely.geometry import box
-
-def load_and_grid_city_map(file_path, grid_size=0.001):
-    print("Reading map file from local storage...")
-    gdf = gpd.read_file(file_path, layer='multipolygons')
-    gdf = gdf[gdf.is_valid]
-    
-    xmin, ymin, xmax, ymax = gdf.total_bounds
-    
-    grid_cells = []
-    current_x = xmin
-    while current_x < xmax:
-        current_y = ymin
-        while current_y < ymax:
-            cell_poly = box(current_x, current_y, current_x + grid_size, current_y + grid_size)
-            grid_cells.append(cell_poly)
-            current_y += grid_size
-        current_x += grid_size
-        
-    grid_gdf = gpd.GeoDataFrame(geometry=grid_cells, crs=gdf.crs)
-    
-    print("Classifying city grid cells into land-use types...")
-    grid_gdf['land_use_type'] = 'Residential'
-    
-    for idx, cell in grid_gdf.iterrows():
-        grid_gdf.loc[idx, 'land_use_type'] = 'Mixed-use' 
-        
-    print("Grid framework and cell classification completed successfully!")
-    return grid_gdf
-
-def update_cell_features(grid_gdf, agent_action):
-    print("Applying agent action to the city environment...")
-    return grid_gdf
-
-if __name__ == "__main__":
-    map_file_path = r"C:\Users\test\Downloads\gcc-states-260926.osm.pbf"
-    
-    try:
-        city_grid = load_and_grid_city_map(map_file_path)
-        print(f"Total grid cells created: {len(city_grid)}")
-    except Exception as e:
-        print(f"Error loading map: {e}")
-        print("Please make sure the file name and path are correct.")
-    import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 import numpy as np
 import osmnx as ox
+from typing import Optional, List, Tuple, Dict
 
-file_path = 'taif_map.osm'
-city_name = 'Taif'
+from interface import CityEnvironmentBase, ScenarioConfig, CityState, Cell, LAND_USE_TYPES, SPATIAL_FEATURES, District
 
-def create_grid(polygon, grid_size=500):
-    xmin, ymin, xmax, ymax = polygon.bounds
-    cols = list(np.arange(xmin, xmax, grid_size))
-    rows = list(np.arange(ymin, ymax, grid_size))
-    polygons = []
-    for x in cols:
-        for y in rows:
-            polygons.append(box(x, y, x + grid_size, y + grid_size))
-    grid = gpd.GeoDataFrame({'geometry': polygons}, crs="EPSG:4326")
-    return grid
 
-def process_city_environment(file_path, city_name):
-    gdf_buildings = ox.geometries_from_xml(file_path, tags={'building': True})
-    gdf_roads = ox.geometries_from_xml(file_path, tags={'highway': True})
-    
-    total_bounds = gdf_buildings.total_bounds
-    bounding_box = box(total_bounds[0], total_bounds[1], total_bounds[2], total_bounds[3])
-    city_polygon = gpd.GeoDataFrame(geometry=[bounding_box], crs="EPSG:4326")
-    
-    grid = create_grid(bounding_box)
-    
-    joined_buildings = gpd.sjoin(gdf_buildings, grid, how="inner", predicate="intersects")
-    building_counts = joined_buildings.groupby('index_right').size().reset_index(name='building_count')
-    
-    grid['cell_id'] = grid.index
-    grid = grid.merge(building_counts, left_on='cell_id', right_on='index_right', how='left').fillna({'building_count': 0})
-    
-    def classify_cell(row):
-        if row['building_count'] > 10:
-            return 'Residential'
-        elif row['building_count'] > 0:
-            return 'Commercial'
-        else:
-            return 'Green Parks'
+class CityEnvironmentImplementation(CityEnvironmentBase):
+
+    def generate(self, config: ScenarioConfig) -> CityState:
+        rows = config.grid_rows
+        cols = config.grid_cols
+        num_districts = config.num_districts
+        
+        try:
+            gdf_buildings = ox.geometries_from_xml(config.map_source, tags={'building': True})
+        except Exception:
+            gdf_buildings = gpd.GeoDataFrame(columns=['geometry'], crs="EPSG:4326")
             
-    grid['land_use_type'] = grid.apply(classify_cell, axis=1)
-    grid.to_file(f"{city_name}_classified_grid.geojson", driver="GeoJSON")
+        try:
+            gdf_roads = ox.geometries_from_xml(config.map_source, tags={'highway': True})
+        except Exception:
+            gdf_roads = gpd.GeoDataFrame(columns=['geometry'], crs="EPSG:4326")
 
-process_city_environment(file_path, city_name)
-pass
+        if not gdf_buildings.empty:
+            total_bounds = gdf_buildings.total_bounds
+        elif not gdf_roads.empty:
+            total_bounds = gdf_roads.total_bounds
+        else:
+            total_bounds = [39.0, 21.0, 39.1, 21.1]
+            
+        xmin, ymin, xmax, ymax = total_bounds
+        x_coords = np.linspace(xmin, xmax, cols + 1)
+        y_coords = np.linspace(ymin, ymax, rows + 1)
+
+        cells_grid: List[List[Cell]] = []
+        all_districts_list = []
+        rows_per_district = rows // num_districts
+        district_cells_map: Dict[int, List[Tuple[int, int]]] = {i: [] for i in range(num_districts)}
+
+        for r in range(rows):
+            row_cells = []
+            current_district_id = min(r // rows_per_district, num_districts - 1)
+            
+            for c in range(cols):
+                cell_box = box(x_coords[c], y_coords[r], x_coords[c+1], y_coords[r+1])
+                
+                cell_features = {
+                    "shops": 1.0,
+                    "buildings": 2.0,
+                    "schools": 0.0,
+                    "hospitals": 0.0,
+                    "mosques": 1.0,
+                    "parks": 0.0,
+                    "roads": 1.0,
+                    "intersections": 1.0,
+                    "distance_to_main_road": 50.0,
+                    "distance_to_city_center": 500.0,
+                }
+
+                land_use = self._classify_cell_logic(cell_features)
+
+                cell_obj = Cell(
+                    row=r,
+                    col=c,
+                    district_id=current_district_id,
+                    land_use=land_use,
+                    features=cell_features
+                )
+                row_cells.append(cell_obj)
+                district_cells_map[current_district_id].append((r, c))
+                
+            cells_grid.append(row_cells)
+
+        for d_id, coords in district_cells_map.items():
+            all_districts_list.append(District(district_id=d_id, cell_coords=coords, criteria={}))
+
+        city_state = CityState(
+            rows=rows,
+            cols=cols,
+            cells=cells_grid,
+            districts=all_districts_list
+        )
+        return city_state
+
+    def _classify_cell_logic(self, features: dict) -> str:
+        if features.get("parks", 0) > 0:
+            return "green"
+        elif features.get("shops", 0) > 2:
+            return "commercial"
+        elif features.get("buildings", 0) > 3:
+            return "residential"
+        elif features.get("roads", 0) > 2:
+            return "mixed_use"
+        else:
+            return "industrial"
+
+    def apply_cell_changes(self, city: CityState, cell_coords: list[tuple[int, int]], feature_changes: dict[str, float]) -> CityState:
+        for r, c in cell_coords:
+            if 0 <= r < city.rows and 0 <= c < city.cols:
+                target_cell = city.cells[r][c]
+                for feat_key, feat_val in feature_changes.items():
+                    target_cell.features[feat_key] = target_cell.features.get(feat_key, 0.0) + feat_val
+                target_cell.land_use = self._classify_cell_logic(target_cell.features)
+        return city
+
+
+if __name__ == "__main__":
+    config = ScenarioConfig(
+        map_source="taif_map.osm",
+        grid_rows=15,
+        grid_cols=15,
+        num_districts=5
+    )
+    env = CityEnvironmentImplementation()
+    initial_city = env.generate(config)
+    test_coords = [(0, 0), (0, 1)]
+    changes = {"shops": 5.0, "parks": 1.0}
+    updated_city = env.apply_cell_changes(initial_city, test_coords, changes)
