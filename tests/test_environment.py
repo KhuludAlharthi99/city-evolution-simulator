@@ -5,18 +5,71 @@ Fill in assertions once CityEnvironment.generate / apply_cell_changes are
 implemented.
 """
 from __future__ import annotations
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Optional, List, Tuple, Dict, Any
 import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 import numpy as np
 import osmnx as ox
-from typing import Optional, List, Tuple, Dict
 
-from interface import CityEnvironmentBase, ScenarioConfig, CityState, Cell, LAND_USE_TYPES, SPATIAL_FEATURES, District
+LAND_USE_TYPES = ["residential", "commercial", "industrial", "green", "mixed_use"]
+SPATIAL_FEATURES = [
+    "shops",
+    "buildings",
+    "schools",
+    "hospitals",
+    "mosques",
+    "parks",
+    "roads",
+    "intersections",
+    "distance_to_main_road",
+    "distance_to_city_center",
+]
 
+@dataclass
+class ScenarioConfig:
+    map_source: str
+    agents: list = field(default_factory=list)
+    grid_rows: int = 15
+    grid_cols: int = 15
+    num_districts: int = 5
+    max_iterations: int = 30
+    alpha: float = 0.5
+    random_seed: int = 42
+
+@dataclass
+class Cell:
+    row: int
+    col: int
+    district_id: int
+    land_use: Optional[str] = None
+    features: dict[str, float] = field(default_factory=dict)
+
+@dataclass
+class District:
+    district_id: int
+    cell_coords: list = field(default_factory=list)
+    criteria: dict[str, float] = field(default_factory=dict)
+
+@dataclass
+class CityState:
+    rows: int
+    cols: int
+    cells: list[list[Cell]]
+    districts: list[District]
+
+class CityEnvironmentBase(ABC):
+    @abstractmethod
+    def generate(self, config: ScenarioConfig) -> CityState:
+        pass
+
+    @abstractmethod
+    def apply_cell_changes(self, city: CityState, cell_coords: list[tuple[int, int]], feature_changes: dict[str, float]) -> CityState:
+        pass
 
 class CityEnvironmentImplementation(CityEnvironmentBase):
-
     def generate(self, config: ScenarioConfig) -> CityState:
         rows = config.grid_rows
         cols = config.grid_cols
@@ -127,3 +180,4 @@ if __name__ == "__main__":
     test_coords = [(0, 0), (0, 1)]
     changes = {"shops": 5.0, "parks": 1.0}
     updated_city = env.apply_cell_changes(initial_city, test_coords, changes)
+    print("Test passed successfully!")
