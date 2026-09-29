@@ -354,3 +354,50 @@ def test_select_action_returns_none_when_no_actions():
     )
 
     assert result is None
+def test_agents_small_demo_and_timing():
+    """Print agent data and measure basic Agent Behavior execution time."""
+
+    import time
+
+    behavior = DistrictAgentBehavior()
+    config = make_config()
+    city = make_city()
+
+    start_time = time.perf_counter()
+
+    agents = behavior.initialize_agents(config, city)
+
+    for agent in agents:
+        district = city.districts[agent.district_id]
+
+        criteria = behavior.compute_urban_criteria(
+            district,
+            city,
+        )
+
+        performance = behavior.compute_local_performance(
+            agent,
+            criteria,
+            config,
+        )
+
+        actions = behavior.get_feasible_actions(
+            district,
+            city,
+        )
+
+        print("\n========== AGENTS DEMO ==========")
+        print(f"Agent ID          : {agent.agent_id}")
+        print(f"Agent type        : {agent.agent_type}")
+        print(f"District          : {agent.district_id}")
+        print(f"Urban Criteria    : {criteria}")
+        print(f"Local Performance : {performance:.4f}")
+        print(f"Feasible actions  : {len(actions)}")
+
+    elapsed = time.perf_counter() - start_time
+
+    print(f"\nExecution time    : {elapsed:.6f} seconds")
+    print("=================================\n")
+
+    assert len(agents) == 5
+    assert elapsed >= 0
