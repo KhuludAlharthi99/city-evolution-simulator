@@ -1,9 +1,9 @@
 """
 Result Visualization module.
 
-Produces the before/after maps (Figures 5.1/5.2, Table 5.1 color scheme)
-and computes the map-level and agent-level evaluation metrics from
-Section 5.3.1:
+Produces the before/after maps ( color scheme)
+and computes the map-level and agent-level evaluation metrics 
+
   - Spatial Clustering Index
   - Land-Use Distribution Change (Table 5.4)
   - Agent Diversity / Convergence (Euclidean distance between belief
