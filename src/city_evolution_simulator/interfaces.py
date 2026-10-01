@@ -311,6 +311,15 @@ class CityEnvironmentBase(ABC):
         (Table 4.3)."""
         raise NotImplementedError("TODO: implement cell feature updates + reclassification (Section 4.2.3, 4.2.4.4)")
 
+    @abstractmethod
+    def render_city_map(
+    self,
+    city: CityState,
+    title: str,
+    output_path: str,
+) -> str:
+        ...
+
 
 # ---------------------------------------------------------------------------
 # Component 4 - Agent Behavior Processing  (Section 4.2.4)
@@ -364,24 +373,11 @@ class AgentBehaviorBase(ABC):
         """
         raise NotImplementedError("TODO: implement weighted performance formula (Section 4.2.4.3)")
 
-    @abstractmethod
-    def get_feasible_actions(self, district: District, city: CityState) -> list[ActionChoice]:
-        """Generate all currently feasible action-location combinations
-        for the district.
-
-        Each ActionChoice contains:
-        - the action name
-        - the target cell(s)
-        - feature_changes: dict[str, float]
-
-        Only locations satisfying the action's spatial requirements
-        should be returned.
-        """
-        raise NotImplementedError("TODO: implement feasibility check against Table 4.3 (Section 4.2.4.4)")
+   
 
     @abstractmethod
-    def select_action(self,agent: DistrictAgent,district: District,city: CityState,feasible_actions: list[ActionChoice],
-    current_performance: float,config: ScenarioConfig,environment: CityEnvironmentBase,) -> Optional[ActionChoice]:
+    def select_action(self,agent: DistrictAgent,district: District,city: CityState,current_performance: float,config: ScenarioConfig,
+    environment: CityEnvironmentBase,) -> Optional[ActionChoice]:
         
         """Evaluate each feasible action-location combination on a temporary copy
         of the city using CityEnvironment for cell updates and reclassification.
@@ -477,13 +473,6 @@ class CulturalEvolutionBase(ABC):
 class VisualizationBase(ABC):
     """Renders the city grid and computes the map-level / agent-level metrics."""
 
-    @abstractmethod
-    def render_map(self, city: CityState, title: str) -> Any:
-        """Render one city grid as a color-coded land-use map (Table 5.1
-        color scheme: residential=yellow, commercial=blue, industrial=grey,
-        green=green, mixed=red). Used for both the "before" and "after"
-        maps (Figures 5.1 / 5.2, 4.9)."""
-        raise NotImplementedError("TODO: implement land-use map rendering (Section 4.2.6, Table 5.1)")
 
     @abstractmethod
     def compute_clustering_index(self, city: CityState) -> float:
