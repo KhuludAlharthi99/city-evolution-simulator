@@ -1,6 +1,5 @@
 """
 Result Visualization module.
-Owner: _assign name_
 
 Produces the before/after maps (Figures 5.1/5.2, Table 5.1 color scheme)
 and computes the map-level and agent-level evaluation metrics from
