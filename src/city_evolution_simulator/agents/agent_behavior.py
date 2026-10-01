@@ -1,4 +1,4 @@
-‏‏"""
+"""
 Agent Behavior Processing module.
 
 This module controls the behavior of district agents in the city simulation.
