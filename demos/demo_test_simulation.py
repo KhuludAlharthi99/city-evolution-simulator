@@ -85,9 +85,7 @@ def main():
 
 
     
-    #CREATE CITY FIRST
-     
-
+    
     config = ScenarioConfig(
         map_source=MAP_PATH,
         grid_rows=15,
@@ -111,7 +109,6 @@ def main():
 
     
     #FIND REAL DISTRICT NEIGHBORS
-     
 
     neighbors = find_neighbors(city)
 
@@ -125,8 +122,6 @@ def main():
 
      
     #FIXED AGENT INPUT
-     
-
     influence_rates = [
         0.80,
         0.60,
@@ -159,8 +154,6 @@ def main():
 
     
     #INITIALIZE AGENTS
-    
-
     agents = agent_behavior.initialize_agents(
         config,
         city,
@@ -178,8 +171,6 @@ def main():
 
      
     #SAVE INITIAL STATE
-    
-
     history = [
         SimulationState(
             city=deepcopy(city),
@@ -191,7 +182,6 @@ def main():
 
      
     #RUN SIMULATION
-     
 
     for step in range(1, ROUNDS + 1):
 
@@ -225,14 +215,24 @@ def main():
                 )
             )
 
-            agent.initial_action = (
-                agent_behavior.select_action(
-                    agent,
+        
+
+            feasible_actions = (
+                agent_behavior.get_feasible_actions(
                     district,
                     city,
-                    performance,
-                    config,
-                    environment,
+                )
+            )
+
+            agent.initial_action = (
+               agent_behavior.select_action(
+                   agent,
+                   district,
+                   city,
+                   feasible_actions,
+                   performance,
+                   config,
+                   environment,
                 )
             )
 
@@ -294,11 +294,21 @@ def main():
                 )
             )
 
+        
+
+            feasible_actions = (
+                agent_behavior.get_feasible_actions(
+                    district,
+                    city,
+                )
+            )
+
             agent.final_action = (
                 agent_behavior.select_action(
                     agent,
                     district,
                     city,
+                    feasible_actions,
                     performance,
                     config,
                     environment,
