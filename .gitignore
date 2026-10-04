@@ -1,0 +1,9 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Generated outputs
+outputs/
+
+# Large GIS data
+*.gpkg

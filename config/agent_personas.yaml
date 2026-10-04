@@ -1,16 +1,12 @@
-# Agent Preference Weights for Urban Criteria
-# Fixed base "personality_weights" for each agent persona.
-# E = Economic Value
-# P = Pollution Level
-# A = Accessibility
-# L = Livability
-# S = Service Availability
+# gent Preference Weights for Urban Criteria
+# These are the FIXED base "personality_weights" for each agent persona.
+# E = Economic Value, P = Pollution Level, A = Accessibility,
+# L = Livability, S = Service Availability
 #
-# Load this file in agents/agent_behavior.py (initialize_agents)
-# instead of hardcoding the values.
+# Load this file in agents/agent_behavior.py (initialize_agents) rather
+# than hardcoding the numbers.
 
 economic_growth:
-  # Focuses mainly on economic development and services.
   E: 0.55
   P: 0.05
   A: 0.20
@@ -18,7 +14,6 @@ economic_growth:
   S: 0.15
 
 residential_wellbeing:
-  # Prioritizes quality of life and environmental conditions.
   E: 0.05
   P: 0.15
   A: 0.10
@@ -26,7 +21,6 @@ residential_wellbeing:
   S: 0.15
 
 mobility_oriented:
-  # Strong focus on accessibility and transportation.
   E: 0.10
   P: 0.05
   A: 0.60
@@ -34,7 +28,6 @@ mobility_oriented:
   S: 0.15
 
 green:
-  # Prioritizes low pollution and livability.
   E: 0.05
   P: 0.55
   A: 0.05
@@ -42,7 +35,6 @@ green:
   S: 0.05
 
 industrial_productivity:
-  # Strong focus on economic and accessibility factors.
   E: 0.65
   P: 0.00
   A: 0.25
