@@ -1,577 +1,575 @@
 """
-‏Agent Behavior Processing module.
+Agent Behavior Processing module.
 
-‏This module controls the behavior of district agents in the city simulation.
+This module controls district agents, their preferences,
+urban criteria, feasible actions, and action selection.
 """
 
-‏from copy import deepcopy
-‏from typing import Optional
+import random
+from copy import deepcopy
+from itertools import combinations, islice
+from pathlib import Path
+from typing import Optional
 
-‏from city_evolution_simulator.interfaces import (
-‏    AgentBehaviorBase,
-‏    DistrictAgent,
-‏    District,
-‏    CityState,
-‏    ScenarioConfig,
-‏    ActionChoice,
-‏    CityEnvironmentBase,
+import yaml
+
+from city_evolution_simulator.interfaces import (
+    AgentBehaviorBase,
+    DistrictAgent,
+    District,
+    CityState,
+    ScenarioConfig,
+    ActionChoice,
+    CityEnvironmentBase,
 )
 
 
-‏PERSONALITY_WEIGHTS = {
-‏    "economic_growth": {
-‏        "E": 0.55,
-‏        "P": 0.05,
-‏        "A": 0.20,
-‏        "L": 0.05,
-‏        "S": 0.15,
-    },
-‏    "residential_wellbeing": {
-‏        "E": 0.05,
-‏        "P": 0.15,
-‏        "A": 0.10,
-‏        "L": 0.55,
-‏        "S": 0.15,
-    },
-‏    "mobility_oriented": {
-‏        "E": 0.10,
-‏        "P": 0.05,
-‏        "A": 0.60,
-‏        "L": 0.10,
-‏        "S": 0.15,
-    },
-‏    "green": {
-‏        "E": 0.05,
-‏        "P": 0.55,
-‏        "A": 0.05,
-‏        "L": 0.30,
-‏        "S": 0.05,
-    },
-‏    "industrial_productivity": {
-‏        "E": 0.65,
-‏        "P": 0.00,
-‏        "A": 0.25,
-‏        "L": 0.00,
-‏        "S": 0.10,
-    },
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+CONFIG_DIR = PROJECT_ROOT / "config"
+
+
+# Load agent personalities from YAML
+with open(CONFIG_DIR / "agent_personas.yaml", "r", encoding="utf-8") as file:
+    PERSONALITY_WEIGHTS = yaml.safe_load(file)
+
+
+# Load the action bank from YAML
+with open(CONFIG_DIR / "action_bank.yaml", "r", encoding="utf-8") as file:
+    ACTION_BANK_CONFIG = yaml.safe_load(file)
+
+
+# Flatten action categories into one dictionary
+ACTION_BANK = {}
+
+for category_actions in ACTION_BANK_CONFIG.values():
+    for action in category_actions:
+        ACTION_BANK[action["name"]] = action
+
+
+# Limit candidate locations for large multi-cell actions
+MAX_TARGET_GROUPS_PER_SIZE = 50
+
+# Tolerance used when comparing improvements (tie-breaking)
+EPS = 1e-9
+
+
+# Define how each action changes cell features
+ACTION_FEATURES = {
+    "Add Shop": {"shops": 1},
+    "Build Commercial Center": {"shops": 1},
+    "Remove Shop": {"shops": -1},
+
+    "Add Residential Building": {"buildings": 1},
+    "Remove Residential Building": {"buildings": -1},
+
+    "Build Industrial Zone": {"industrial_units": 1},
+    "Remove Industrial Unit": {"industrial_units": -1},
+
+    "Add School": {"schools": 1},
+    "Add Hospital": {"hospitals": 1},
+    "Remove School": {"schools": -1},
+    "Remove Hospital": {"hospitals": -1},
+
+    "Add Public Transport Hub": {"transport_hubs": 1},
+    "Expand Road Access": {"roads": 1},
+    "Remove Road Access": {"roads": -1},
+
+    "Develop Urban Park": {"parks": 1},
+    "Create Green Corridor": {"parks": 1},
+    "Remove Green Area": {"parks": -1},
 }
 
 
-‏ACTION_CELL_REQUIREMENTS = {
-‏    "Add Shop": (1, 1),
-‏    "Build Commercial Center": (3, 5),
-‏    "Remove Shop": (1, 1),
-‏    "Add Residential Building": (1, 3),
-‏    "Remove Residential Building": (1, 1),
-‏    "Build Industrial Zone": (4, 6),
-‏    "Remove Industrial Unit": (1, 1),
-‏    "Add School": (2, 3),
-‏    "Add Hospital": (3, 5),
-‏    "Remove School": (1, 1),
-‏    "Remove Hospital": (1, 1),
-‏    "Add Public Transport Hub": (1, 2),
-‏    "Expand Road Access": (2, 3),
-‏    "Remove Road Access": (1, 1),
-‏    "Develop Urban Park": (3, 6),
-‏    "Create Green Corridor": (2, 4),
-‏    "Remove Green Area": (1, 1),
-}
+class DistrictAgentBehavior(AgentBehaviorBase):
 
+    def initialize_agents(
+        self,
+        config: ScenarioConfig,
+        city: CityState,
+    ) -> list[DistrictAgent]:
+        """Create and initialize district agents."""
 
-‏ACTION_FEATURE_CHANGES = {
-‏    "Add Shop": {"shops": 1},
-‏    "Remove Shop": {"shops": -1},
-‏    "Add Residential Building": {"buildings": 1},
-‏    "Remove Residential Building": {"buildings": -1},
-‏    "Build Industrial Zone": {"industrial": 1},
-‏    "Remove Industrial Unit": {"industrial": -1},
-‏    "Add School": {"schools": 1},
-‏    "Add Hospital": {"hospitals": 1},
-‏    "Remove School": {"schools": -1},
-‏    "Remove Hospital": {"hospitals": -1},
-‏    "Add Public Transport Hub": {"roads": 1},
-‏    "Expand Road Access": {"roads": 1},
-‏    "Remove Road Access": {"roads": -1},
-‏    "Develop Urban Park": {"parks": 1},
-‏    "Create Green Corridor": {"parks": 1},
-‏    "Remove Green Area": {"parks": -1},
-}
+        agents = []
 
+        for setup in config.agents:
 
-‏CRITERIA = ["E", "P", "A", "L", "S"]
+            personality = deepcopy(PERSONALITY_WEIGHTS[setup.agent_type])
 
-
-‏class DistrictAgentBehavior(AgentBehaviorBase):
-
-‏    def initialize_agents(
-‏        self,
-‏        config: ScenarioConfig,
-‏        city: CityState,
-‏    ) -> list[DistrictAgent]:
-‏        """Create and initialize district agents."""
-
-‏        agents = []
-
-‏        for setup in config.agents:
-
-‏            personality = deepcopy(
-‏                PERSONALITY_WEIGHTS.get(
-‏                    setup.agent_type,
-‏                    {criterion: 0.0 for criterion in CRITERIA},
-                )
+            user_weights = (
+                deepcopy(setup.user_criteria_weights)
+                if setup.user_criteria_weights is not None
+                else {"E": 0.0, "P": 0.0, "A": 0.0, "L": 0.0, "S": 0.0}
             )
 
-‏            agent = DistrictAgent(
-‏                agent_id=setup.agent_id,
-‏                agent_type=setup.agent_type,
-‏                district_id=setup.district_id,
-‏                personality_weights=personality,
-‏                belief_weights=deepcopy(personality),
-‏                user_criteria_weights=deepcopy(
-‏                    setup.user_criteria_weights
-                ),
-‏                influence_rate=setup.influence_rate,
-‏                resistance_rate=setup.resistance_rate,
-‏                neighbor_ids=list(setup.neighbor_ids),
+            agent = DistrictAgent(
+                agent_id=setup.agent_id,
+                agent_type=setup.agent_type,
+                district_id=setup.district_id,
+                personality_weights=personality,
+                belief_weights=deepcopy(personality),
+                user_criteria_weights=user_weights,
+                influence_rate=setup.influence_rate,
+                resistance_rate=setup.resistance_rate,
+                neighbor_ids=list(setup.neighbor_ids),
             )
 
-‏            agents.append(agent)
+            agents.append(agent)
 
-‏        return agents
+        return agents
 
-‏    def compute_urban_criteria(
-‏        self,
-‏        district: District,
-‏        city: CityState,
-‏    ) -> dict[str, float]:
-‏        """Compute E, P, A, L and S for a district."""
+    def compute_urban_criteria(
+        self,
+        district: District,
+        city: CityState,
+    ) -> dict[str, float]:
+        """Compute E, P, A, L and S for a district."""
 
-‏        cells = [
-‏            city.cells[row][col]
-‏            for row, col in district.cell_coords
-‏            if 0 <= row < city.rows
-‏            and 0 <= col < city.cols
+        district_cells = [
+            city.cells[row][col] for row, col in district.cell_coords
         ]
 
-‏        if not cells:
-‏            criteria = {
-‏                "E": 0.0,
-‏                "P": 0.0,
-‏                "A": 0.0,
-‏                "L": 0.0,
-‏                "S": 0.0,
-            }
+        total_cells = len(district_cells)
 
-‏            district.criteria = criteria
-‏            return criteria
+        if total_cells == 0:
+            criteria = {"E": 0.0, "P": 0.0, "A": 0.0, "L": 0.0, "S": 0.0}
+            district.criteria = criteria
+            return criteria
 
-‏        total = float(len(cells))
+        # Prepare values for criteria calculation
+        commercial_intensity = 0.0
+        shop_count = 0.0
+        main_road_accessibility = 0.0
+        road_count = 0.0
+        intersection_count = 0.0
+        center_distance_sum = 0.0
+        industrial_count = 0.0
+        green_count = 0.0
+        residential_count = 0.0
+        school_count = 0.0
+        healthcare_count = 0.0
+        worship_count = 0.0
+        park_count = 0.0
 
-‏        def feature(cell, *names):
-‏            for name in names:
-‏                if name in cell.features:
-‏                    return float(
-‏                        cell.features.get(name, 0.0)
-                    )
-‏            return 0.0
+        for cell in district_cells:
 
-‏        commercial_ratio = sum(
-‏            cell.land_use == "commercial"
-‏            for cell in cells
-‏        ) / total
+            # Land use values
+            if cell.land_use == "commercial":
+                commercial_intensity += 1.0
 
-‏        residential_ratio = sum(
-‏            cell.land_use == "residential"
-‏            for cell in cells
-‏        ) / total
+            elif cell.land_use in {"mixed_use", "industrial"}:
+                commercial_intensity += 0.5
 
-‏        industrial_ratio = sum(
-‏            cell.land_use == "industrial"
-‏            for cell in cells
-‏        ) / total
+            if cell.land_use == "industrial":
+                industrial_count += 1.0
 
-‏        green_coverage = sum(
-‏            cell.land_use == "green"
-‏            for cell in cells
-‏        ) / total
+            elif cell.land_use == "residential":
+                residential_count += 1.0
 
-‏        shop_density = sum(
-‏            feature(cell, "shops", "num_shops")
-‏            for cell in cells
-‏        ) / total
+            elif cell.land_use == "green":
+                green_count += 1.0
 
-‏        road_density = sum(
-‏            feature(cell, "roads")
-‏            for cell in cells
-‏        ) / total
-
-‏        intersection_density = sum(
-‏            feature(cell, "intersections")
-‏            for cell in cells
-‏        ) / total
-
-‏        main_road_accessibility = sum(
-            1.0 / (
-                1.0
-‏                + feature(
-‏                    cell,
-‏                    "distance_to_main_road",
-‏                    "dist_to_main_road",
-                )
+            # Feature values
+            shop_count += cell.features.get("shops", 0.0)
+            road_count += cell.features.get("roads", 0.0)
+            intersection_count += cell.features.get("intersections", 0.0)
+            center_distance_sum += cell.features.get(
+                "distance_to_city_center", 0.0
             )
-‏            for cell in cells
-‏        ) / total
 
-‏        main_road_exposure = road_density
-
-‏        distance_to_center = sum(
-‏            feature(
-‏                cell,
-‏                "distance_to_city_center",
-‏                "dist_to_center",
+            distance_to_main_road = cell.features.get(
+                "distance_to_main_road", 0.0
             )
-‏            for cell in cells
-‏        ) / total
+            main_road_accessibility += 1.0 / (1.0 + distance_to_main_road)
 
-‏        center_accessibility = (
-‏            1.0 / (1.0 + distance_to_center)
+            school_count += cell.features.get("schools", 0.0)
+            healthcare_count += cell.features.get("hospitals", 0.0)
+            worship_count += cell.features.get("mosques", 0.0)
+            park_count += cell.features.get("parks", 0.0)
+
+        total = float(total_cells)
+
+        # Calculate normalized values
+        commercial_ratio = commercial_intensity / total
+        shop_density = shop_count / total
+
+        main_road_accessibility /= total
+
+        road_density = road_count / total
+        intersection_density = intersection_count / total
+
+        distance_to_center = center_distance_sum / total
+        center_accessibility = 1.0 / (1.0 + distance_to_center)
+
+        industrial_exposure = industrial_count / total
+        green_coverage = green_count / total
+        residential_ratio = residential_count / total
+
+        school_access = school_count / total
+        healthcare_access = healthcare_count / total
+        worship_place_access = worship_count / total
+        commercial_access = shop_density
+        park_access = park_count / total
+
+        service_availability = (
+            school_access
+            + healthcare_access
+            + worship_place_access
+            + commercial_access
+            + park_access
         )
 
-‏        school_access = sum(
-‏            feature(
-‏                cell,
-‏                "schools",
-‏                "num_schools",
-            )
-‏            for cell in cells
-‏        ) / total
+        main_road_exposure = road_density
 
-‏        healthcare_access = sum(
-‏            feature(
-‏                cell,
-‏                "hospitals",
-‏                "num_hospitals",
-‏                "num_clinics",
-            )
-‏            for cell in cells
-‏        ) / total
-
-‏        worship_access = sum(
-‏            feature(
-‏                cell,
-‏                "mosques",
-‏                "num_mosques",
-            )
-‏            for cell in cells
-‏        ) / total
-
-‏        commercial_access = shop_density
-
-‏        park_access = sum(
-‏            feature(
-‏                cell,
-‏                "parks",
-‏                "num_parks",
-            )
-‏            for cell in cells
-‏        ) / total
-
-‏        service_availability = (
-‏            school_access
-‏            + healthcare_access
-‏            + worship_access
-‏            + commercial_access
-‏            + park_access
+        pollution_level = (
+            main_road_exposure + industrial_exposure - green_coverage
         )
 
-‏        pollution_level = (
-‏            main_road_exposure
-‏            + industrial_ratio
-‏            - green_coverage
+        economic_value = (
+            commercial_ratio + shop_density + main_road_accessibility
         )
 
-‏        economic_value = (
-‏            commercial_ratio
-‏            + shop_density
-‏            + main_road_accessibility
+        accessibility = (
+            road_density + intersection_density + center_accessibility
         )
 
-‏        accessibility = (
-‏            road_density
-‏            + intersection_density
-‏            + center_accessibility
+        livability = (
+            green_coverage
+            + residential_ratio
+            + service_availability
+            - pollution_level
         )
 
-‏        livability = (
-‏            green_coverage
-‏            + residential_ratio
-‏            + service_availability
-‏            - pollution_level
-        )
-
-‏        criteria = {
-‏            "E": float(economic_value),
-‏            "P": float(pollution_level),
-‏            "A": float(accessibility),
-‏            "L": float(livability),
-‏            "S": float(service_availability),
+        criteria = {
+            "E": economic_value,
+            "P": pollution_level,
+            "A": accessibility,
+            "L": livability,
+            "S": service_availability,
         }
 
-‏        district.criteria = criteria
+        district.criteria = criteria
 
-‏        return criteria
+        return criteria
 
-‏    def _get_blended_weights(
-‏        self,
-‏        agent: DistrictAgent,
-‏        config: ScenarioConfig,
-‏    ) -> dict[str, float]:
-‏        """Combine agent beliefs with user preferences."""
+    def compute_local_performance(
+        self,
+        agent: DistrictAgent,
+        criteria: dict[str, float],
+        config: ScenarioConfig,
+    ) -> float:
+        """Calculate local performance using blended weights."""
 
-‏        alpha = config.alpha
+        alpha = config.alpha
 
-‏        weights = {}
+        final_weights = {}
 
-‏        for criterion in CRITERIA:
-
-‏            agent_weight = agent.belief_weights.get(
-‏                criterion,
-                0.0,
+        for criterion in ["E", "P", "A", "L", "S"]:
+            final_weights[criterion] = (
+                alpha * agent.belief_weights[criterion]
+                + (1 - alpha) * agent.user_criteria_weights[criterion]
             )
 
-‏            user_weight = agent.user_criteria_weights.get(
-‏                criterion,
-                0.0,
-            )
-
-‏            weights[criterion] = (
-‏                alpha * agent_weight
-‏                + (1.0 - alpha) * user_weight
-            )
-
-‏        return weights
-
-‏    def compute_local_performance(
-‏        self,
-‏        agent: DistrictAgent,
-‏        criteria: dict[str, float],
-‏        config: ScenarioConfig,
-‏    ) -> float:
-‏        """Calculate local performance using blended weights."""
-
-‏        weights = self._get_blended_weights(
-‏            agent,
-‏            config,
+        performance = (
+            final_weights["E"] * criteria["E"]
+            - final_weights["P"] * criteria["P"]
+            + final_weights["A"] * criteria["A"]
+            + final_weights["L"] * criteria["L"]
+            + final_weights["S"] * criteria["S"]
         )
 
-‏        performance = (
-‏            weights["E"] * criteria.get("E", 0.0)
-‏            - weights["P"] * criteria.get("P", 0.0)
-‏            + weights["A"] * criteria.get("A", 0.0)
-‏            + weights["L"] * criteria.get("L", 0.0)
-‏            + weights["S"] * criteria.get("S", 0.0)
-        )
+        return performance
 
-‏        return float(performance)
+    @staticmethod
+    def _spread(changes: dict, n_cells: int) -> dict:
+        """Make an action add ONE unit in total, spread over its cells.
 
-‏    def get_feasible_actions(
-‏        self,
-‏        district: District,
-‏        city: CityState,
-‏    ) -> list[ActionChoice]:
-        """
-‏        Generate feasible action-location combinations.
-
-‏        Actions are checked against district size and available
-‏        cell locations. Removal actions are additionally checked
-‏        against existing cell features.
+        Without this, a multi-cell action adds the full change to every
+        target cell, so bigger actions always look better.
         """
 
-‏        available_cells = [
-‏            coord
-‏            for coord in district.cell_coords
-‏            if (
-‏                0 <= coord[0] < city.rows
-‏                and 0 <= coord[1] < city.cols
-            )
+        return {name: value / n_cells for name, value in changes.items()}
+
+    def get_feasible_actions(
+        self,
+        district: District,
+        city: CityState,
+    ) -> list[ActionChoice]:
+        """Generate feasible actions for a district."""
+
+        district_cells = [
+            city.cells[row][col] for row, col in district.cell_coords
         ]
 
-‏        if not available_cells:
-‏            return []
+        feasible_actions = []
 
-‏        feasible_actions = []
+        # Single-cell actions
+        for cell in district_cells:
 
-‏        for action_name, (
-‏            min_cells,
-‏            max_cells,
-‏        ) in ACTION_CELL_REQUIREMENTS.items():
+            cell_coord = (cell.row, cell.col)
 
-‏            if len(available_cells) < min_cells:
-‏                continue
-
-‏            changes = ACTION_FEATURE_CHANGES.get(
-‏                action_name,
-                {},
+            # Add Shop
+            feasible_actions.append(
+                ActionChoice(
+                    action_name="Add Shop",
+                    target_cells=[cell_coord],
+                    feature_changes={"shops": 1},
+                )
             )
 
-‏            # Use the minimum required number of cells.
-‏            target_count = min(
-‏                max(min_cells, 1),
-‏                len(available_cells),
-            )
-
-‏            candidate_starts = [
-                0,
-‏                len(available_cells) // 3,
-‏                len(available_cells) // 2,
-‏                max(
-                    0,
-‏                    len(available_cells) - target_count,
-                ),
+            # Remove actions
+            remove_actions = [
+                ("Remove Shop", "shops"),
+                ("Remove Residential Building", "buildings"),
+                ("Remove Industrial Unit", "industrial_units"),
+                ("Remove School", "schools"),
+                ("Remove Hospital", "hospitals"),
+                ("Remove Road Access", "roads"),
+                ("Remove Green Area", "parks"),
             ]
 
-‏            seen_locations = set()
+            for action_name, feature_name in remove_actions:
 
-‏            for start in candidate_starts:
+                if cell.features.get(feature_name, 0.0) > 0:
 
-‏                end = start + target_count
+                    feasible_actions.append(
+                        ActionChoice(
+                            action_name=action_name,
+                            target_cells=[cell_coord],
+                            feature_changes={feature_name: -1},
+                        )
+                    )
 
-‏                if end > len(available_cells):
-‏                    continue
+        # Multi-cell actions
+        multi_cell_actions = [
+            ("Add Residential Building", 1, 3, {"buildings": 1}),
+            ("Build Industrial Zone", 4, 6, {"industrial_units": 1}),
+            ("Add School", 2, 3, {"schools": 1}),
+            ("Add Hospital", 3, 5, {"hospitals": 1}),
+            ("Add Public Transport Hub", 1, 2, {"transport_hubs": 1}),
+            ("Expand Road Access", 2, 3, {"roads": 1}),
+            ("Develop Urban Park", 3, 6, {"parks": 1}),
+        ]
 
-‏                target_cells = available_cells[start:end]
+        for action_name, min_size, max_size, changes in multi_cell_actions:
 
-‏                if len(target_cells) < min_cells:
-‏                    continue
+            for size in range(min_size, max_size + 1):
 
-‏                target_key = tuple(target_cells)
+                if len(district_cells) < size:
+                    continue
 
-‏                if target_key in seen_locations:
-‏                    continue
+                groups = self._limited_combinations(district_cells, size)
 
-‏                seen_locations.add(target_key)
+                for group in groups:
 
-‏                # Validate removal actions.
-‏                if action_name.startswith("Remove"):
+                    target_cells = [(item.row, item.col) for item in group]
 
-‏                    valid = True
+                    feasible_actions.append(
+                        ActionChoice(
+                            action_name=action_name,
+                            target_cells=target_cells,
+                            # One total unit spread across the cells
+                            feature_changes=self._spread(
+                                changes, len(target_cells)
+                            ),
+                        )
+                    )
 
-‏                    for coord in target_cells:
+        # Build Commercial Center
+        for size in range(3, 6):
 
-‏                        cell = city.cells[
-‏                            coord[0]
-‏                        ][coord[1]]
+            for cell in district_cells:
 
-‏                        for feature_name, amount in changes.items():
+                adjacent_cells = self._get_adjacent_cells(
+                    cell, district_cells
+                )
 
-‏                            if amount < 0:
+                if len(adjacent_cells) < size - 1:
+                    continue
 
-‏                                current_value = float(
-‏                                    cell.features.get(
-‏                                        feature_name,
-                                        0.0,
-                                    )
-                                )
+                groups = self._limited_combinations(
+                    adjacent_cells, size - 1
+                )
 
-‏                                if current_value <= 0:
-‏                                    valid = False
-‏                                    break
+                for group in groups:
 
-‏                        if not valid:
-‏                            break
+                    target_cells = [
+                        (item.row, item.col) for item in [cell, *group]
+                    ]
 
-‏                    if not valid:
-‏                        continue
+                    feasible_actions.append(
+                        ActionChoice(
+                            action_name="Build Commercial Center",
+                            target_cells=target_cells,
+                            # One total shop distributed across the cells
+                            feature_changes=self._spread(
+                                {"shops": 1}, len(target_cells)
+                            ),
+                        )
+                    )
 
-‏                feasible_actions.append(
-‏                    ActionChoice(
-‏                        action_name=action_name,
-‏                        target_cells=list(target_cells),
-‏                        feature_changes=deepcopy(changes),
+        # Create Green Corridor
+        park_cells = [
+            cell
+            for cell in district_cells
+            if cell.features.get("parks", 0.0) > 0
+        ]
+
+        for park1, park2 in combinations(park_cells, 2):
+
+            path = self._find_green_corridor_path(
+                park1, park2, district_cells
+            )
+
+            if path is not None:
+
+                feasible_actions.append(
+                    ActionChoice(
+                        action_name="Create Green Corridor",
+                        target_cells=[(cell.row, cell.col) for cell in path],
+                        # One total park unit spread across the path
+                        feature_changes=self._spread({"parks": 1}, len(path)),
                     )
                 )
 
-‏        return feasible_actions
+        return feasible_actions
 
-‏    def select_action(
-‏        self,
-‏        agent: DistrictAgent,
-‏        district: District,
-‏        city: CityState,
-‏        feasible_actions: list[ActionChoice],
-‏        current_performance: float,
-‏        config: ScenarioConfig,
-‏        environment: CityEnvironmentBase,
-‏    ) -> Optional[ActionChoice]:
-        """
-‏        Select the feasible action that provides the highest
-‏        local performance improvement.
+    def _limited_combinations(self, cells, size):
+        """Return a limited number of cell groups."""
 
-‏        Each action is simulated on a temporary copy of the city.
-‏        The resulting local performance is compared with the
-‏        current performance.
+        return islice(
+            combinations(cells, size),
+            MAX_TARGET_GROUPS_PER_SIZE,
+        )
 
-‏        The action with the highest positive performance
-‏        improvement is selected.
-        """
+    def _get_adjacent_cells(self, cell, district_cells):
+        """Return directly adjacent district cells."""
 
-‏        if not feasible_actions:
-‏            return None
+        adjacent_cells = []
 
-‏        best_action = None
-‏        best_improvement = 0.0
+        for other_cell in district_cells:
 
-‏        for action in feasible_actions:
+            if other_cell == cell:
+                continue
 
-‏            # Simulate the action on a copy of the city.
-‏            temporary_city = deepcopy(city)
+            row_difference = abs(cell.row - other_cell.row)
+            col_difference = abs(cell.col - other_cell.col)
 
-‏            try:
-‏                temporary_city = environment.apply_cell_changes(
-‏                    temporary_city,
-‏                    action.target_cells,
-‏                    action.feature_changes,
-                )
-‏            except Exception:
-‏                continue
+            if row_difference + col_difference == 1:
+                adjacent_cells.append(other_cell)
 
-‏            # Find the affected district after applying the action.
-‏            temporary_district = next(
+        return adjacent_cells
+
+    def _find_green_corridor_path(self, start_cell, end_cell, district_cells):
+        """Find a simple path between two green areas."""
+
+        path = []
+
+        row = start_cell.row
+        col = start_cell.col
+
+        while row != end_cell.row:
+
+            row += 1 if end_cell.row > row else -1
+
+            next_cell = next(
                 (
-‏                    d
-‏                    for d in temporary_city.districts
-‏                    if d.district_id == district.district_id
+                    cell
+                    for cell in district_cells
+                    if cell.row == row and cell.col == col
                 ),
-‏                None,
+                None,
             )
 
-‏            if temporary_district is None:
-‏                continue
+            if next_cell is None:
+                return None
 
-‏            # Recalculate the district criteria.
-‏            new_criteria = self.compute_urban_criteria(
-‏                temporary_district,
-‏                temporary_city,
+            if next_cell != end_cell:
+                path.append(next_cell)
+
+        while col != end_cell.col:
+
+            col += 1 if end_cell.col > col else -1
+
+            next_cell = next(
+                (
+                    cell
+                    for cell in district_cells
+                    if cell.row == row and cell.col == col
+                ),
+                None,
             )
 
-‏            # Calculate the new local performance.
-‏            new_performance = self.compute_local_performance(
-‏                agent,
-‏                new_criteria,
-‏                config,
+            if next_cell is None:
+                return None
+
+            if next_cell != end_cell:
+                path.append(next_cell)
+
+        if 2 <= len(path) <= 4:
+            return path
+
+        return None
+
+    def select_action(
+        self,
+        agent: DistrictAgent,
+        district: District,
+        city: CityState,
+        feasible_actions: list[ActionChoice],
+        current_performance: float,
+        config: ScenarioConfig,
+        environment: CityEnvironmentBase,
+    ) -> Optional[ActionChoice]:
+        """Select the action with the highest positive improvement.
+
+        Actions with (almost) equal improvement are tied, and one of
+        them is picked at random so the first action in the list does
+        not always win.
+        """
+
+        candidates = []
+        best_improvement = 0.0
+
+        for action in feasible_actions:
+
+            temporary_city = deepcopy(city)
+
+            temporary_city = environment.apply_cell_changes(
+                temporary_city,
+                action.target_cells,
+                action.feature_changes,
             )
 
-‏            # Calculate the improvement.
-‏            performance_improvement = (
-‏                new_performance - current_performance
+            temporary_district = next(
+                district_item
+                for district_item in temporary_city.districts
+                if district_item.district_id == district.district_id
             )
 
-‏            # Select the action with the highest
-‏            # Local Performance Improvement.
-‏            if performance_improvement > best_improvement:
-‏                best_improvement = performance_improvement
-‏                best_action = action
+            new_criteria = self.compute_urban_criteria(
+                temporary_district,
+                temporary_city,
+            )
 
-‏        # If no action improves local performance,
-‏        # do not perform an action.
-‏        return best_action
+            new_performance = self.compute_local_performance(
+                agent,
+                new_criteria,
+                config,
+            )
+
+            improvement = new_performance - current_performance
+
+            if improvement > best_improvement + EPS:
+                best_improvement = improvement
+                candidates = [action]
+
+            elif (
+                improvement > EPS
+                and abs(improvement - best_improvement) <= EPS
+            ):
+                candidates.append(action)
+
+        if not candidates:
+            return None
+
+        return random.choice(candidates)
