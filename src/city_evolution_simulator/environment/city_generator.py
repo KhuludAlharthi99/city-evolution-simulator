@@ -1,16 +1,21 @@
 """
 City Environment Generation module.
-Owner: _assign name_
 
-Builds the 15x15 grid, partitions it into 5 districts, and classifies each
-cell's land-use type using the two-stage process from Section 4.2.3:
-  Stage 1: OSM land-use tags, where available (largest-area tag wins).
-  Stage 2 (fallback): score each land-use category from the spatial
-  features in Table 4.1 (see config/action_bank.yaml / report Table 4.1
-  for the feature -> category mapping) and assign the highest score, or
-  "mixed_use" if no category dominates.
+Responsibilities:
+- load OSM data
+- build the simulator grid
+- partition the grid into districts
+- store raw urban features required by Agent Behavior
+- classify cell land use using the FD method
+- translate Action Bank action names into raw feature changes
+- reclassify after actions
+- render the current city state
 
-See CityEnvironmentBase in interfaces.py for the exact contract.
+Land-use classes:
+    residential, commercial, industrial, green, mixed_use, no_data
+
+Public/service and transport features remain available for E/P/A/L/S,
+but they do not compete for the land-use label.
 """
 
 import os
@@ -19,6 +24,7 @@ import geopandas as gpd
 import osmnx as ox
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
+import xml.etree.ElementTree as ET
 
 from shapely.geometry import box
 from shapely.ops import unary_union
@@ -41,6 +47,80 @@ class CityEnvironment(CityEnvironmentBase):
         "trunk",
         "primary",
         "secondary",
+    }
+
+
+    # Agents may send only the action name + target cells.
+    # The Environment owns the mapping to real urban features.
+    ACTION_EFFECTS = {
+
+        "Add Shop": {
+            "shops": 1.0,
+        },
+
+        "Build Commercial Center": {
+            "commercial_buildings": 1.0,
+        },
+
+        "Remove Shop": {
+            "shops": -1.0,
+        },
+
+        "Add Residential Building": {
+            "residential_buildings": 1.0,
+        },
+
+        "Remove Residential Building": {
+            "residential_buildings": -1.0,
+        },
+
+        "Build Industrial Zone": {
+            "industrial_units": 1.0,
+        },
+
+        "Remove Industrial Unit": {
+            "industrial_units": -1.0,
+        },
+
+        "Add School": {
+            "schools": 1.0,
+        },
+
+        "Add Hospital": {
+            "hospitals": 1.0,
+        },
+
+        "Remove School": {
+            "schools": -1.0,
+        },
+
+        "Remove Hospital": {
+            "hospitals": -1.0,
+        },
+
+        "Add Public Transport Hub": {
+            "transport_hubs": 1.0,
+        },
+
+        "Expand Road Access": {
+            "roads": 1.0,
+        },
+
+        "Remove Road Access": {
+            "roads": -1.0,
+        },
+
+        "Develop Urban Park": {
+            "parks": 1.0,
+        },
+
+        "Create Green Corridor": {
+            "green_corridors": 1.0,
+        },
+
+        "Remove Green Area": {
+            "_remove_green_feature": 1.0,
+        },
     }
 
 
@@ -69,12 +149,17 @@ class CityEnvironment(CityEnvironmentBase):
             "highway": True,
             "office": True,
             "religion": True,
+            "public_transport": True,
+            "railway": True,
+            "natural": True,
         }
 
         osm = ox.features_from_xml(
             config.map_source,
             tags=tags,
         )
+
+        print("OSM total_bounds:", osm.total_bounds)
 
         if osm.empty:
             raise ValueError(
@@ -83,10 +168,34 @@ class CityEnvironment(CityEnvironmentBase):
 
 
         # -------------------------------------------------
-        # Create 15 x 15 grid
+        # Create grid
         # -------------------------------------------------
 
-        minx, miny, maxx, maxy = osm.total_bounds
+    
+
+        tree = ET.parse(
+           config.map_source)
+
+        root = tree.getroot()
+
+        bounds = root.find("bounds")
+
+        if bounds is None:
+            raise ValueError(
+               "OSM file does not contain map bounds.")
+
+        minx = float(
+           bounds.attrib["minlon"])
+
+        miny = float(
+           bounds.attrib["minlat"])
+
+        maxx = float(
+           bounds.attrib["maxlon"])
+
+        maxy = float(
+           bounds.attrib["maxlat"])
+
 
         xs = np.linspace(
             minx,
@@ -113,8 +222,12 @@ class CityEnvironment(CityEnvironmentBase):
                     ),
                 }
 
-                for r in range(config.grid_rows)
-                for c in range(config.grid_cols)
+                for r in range(
+                    config.grid_rows
+                )
+                for c in range(
+                    config.grid_cols
+                )
             ],
             crs=osm.crs,
         )
@@ -126,17 +239,20 @@ class CityEnvironment(CityEnvironmentBase):
 
         crs = grid.estimate_utm_crs()
 
-        grid = grid.to_crs(crs)
-        osm = osm.to_crs(crs)
+        grid = grid.to_crs(
+            crs
+        )
 
+        osm = osm.to_crs(
+            crs
+        )
 
-        # Save for visualization later
         self.grid_gdf = grid.copy()
         self.osm_gdf = osm.copy()
 
 
         # -------------------------------------------------
-        # Create district centers
+        # District centers
         # -------------------------------------------------
 
         rng = np.random.default_rng(
@@ -145,8 +261,12 @@ class CityEnvironment(CityEnvironmentBase):
 
         all_cells = [
             (r, c)
-            for r in range(config.grid_rows)
-            for c in range(config.grid_cols)
+            for r in range(
+                config.grid_rows
+            )
+            for c in range(
+                config.grid_cols
+            )
         ]
 
         chosen = rng.choice(
@@ -162,12 +282,8 @@ class CityEnvironment(CityEnvironmentBase):
 
 
         # -------------------------------------------------
-        # Prepare classifier data
+        # City center + main roads
         # -------------------------------------------------
-
-        pois = self.classifier.extract_pois(
-            osm
-        )
 
         city_center = (
             grid.geometry
@@ -175,54 +291,59 @@ class CityEnvironment(CityEnvironmentBase):
             .centroid
         )
 
-
-        # -------------------------------------------------
-        # Main roads
-        # -------------------------------------------------
-
         main_roads = []
 
         if "highway" in osm.columns:
 
             for _, feature in osm.iterrows():
 
-                highway = str(
-                    feature.get("highway")
-                ).lower()
+                highway = self._tag(
+                    feature.get(
+                        "highway"
+                    )
+                )
 
                 if highway in self.MAIN_ROADS:
+
                     main_roads.append(
                         feature.geometry
                     )
 
         main_roads = (
-            unary_union(main_roads)
+            unary_union(
+                main_roads
+            )
             if main_roads
             else None
         )
 
 
         # -------------------------------------------------
-        # Build cells
+        # Build cells + raw features
         # -------------------------------------------------
 
         cells = []
 
-        for r in range(config.grid_rows):
+        for r in range(
+            config.grid_rows
+        ):
 
             row_cells = []
 
-            for c in range(config.grid_cols):
+            for c in range(
+                config.grid_cols
+            ):
 
                 geometry = grid[
                     (grid["row"] == r)
                     & (grid["col"] == c)
                 ].iloc[0].geometry
 
-                center = geometry.centroid
+                center = (
+                    geometry.centroid
+                )
 
 
-                # Assign nearest district center
                 district_id = int(
                     np.argmin([
                         (r - dr) ** 2
@@ -234,7 +355,6 @@ class CityEnvironment(CityEnvironmentBase):
                 )
 
 
-                # OSM features intersecting cell
                 inside = osm[
                     osm.intersects(
                         geometry
@@ -242,50 +362,43 @@ class CityEnvironment(CityEnvironmentBase):
                 ]
 
 
-                # Initial functional scores
-                scores = (
-                    self.classifier
-                    .initial_scores(
-                        geometry,
-                        pois,
-                    )
-                )
-
-
-                class_features = (
-                    self.classifier
-                    .classification_features(
+                land_use_features = (
+                    self._extract_land_use_features(
                         inside
-                    )
-                )
-
-
-                # Initial classification
-                land_use = (
-                    self.classifier
-                    .classify_scores(
-                        scores,
-                        has_features=(
-                            not inside.empty
-                        ),
                     )
                 )
 
 
                 features = {
 
+                    # Commercial/economic
                     "shops":
                         self._count(
                             inside,
                             "shop",
                         ),
 
-                    "buildings":
+                    "offices":
                         self._count(
                             inside,
-                            "building",
+                            "office",
                         ),
 
+                    "commercial_amenities":
+                        self._count_values(
+                            inside,
+                            "amenity",
+                            {
+                                "restaurant",
+                                "cafe",
+                                "fast_food",
+                                "bank",
+                                "pharmacy",
+                                "marketplace",
+                            },
+                        ),
+
+                    # Public/services
                     "schools":
                         self._count_values(
                             inside,
@@ -307,7 +420,7 @@ class CityEnvironment(CityEnvironmentBase):
                             },
                         ),
 
-                    "mosques":
+                    "worship_places":
                         self._count_values(
                             inside,
                             "amenity",
@@ -316,31 +429,68 @@ class CityEnvironment(CityEnvironmentBase):
                             },
                         ),
 
-                    "parks":
+                    # Accessibility/transport
+                    "roads":
                         self._count_values(
                             inside,
-                            "leisure",
+                            "highway",
                             {
-                                "park",
-                                "garden",
-                            },
+                                "motorway",
+                                "trunk",
+                                "primary",
+                                "secondary",
+                                "tertiary",
+                                "unclassified",
+                                "residential",
+                                "service",
+                            }
                         ),
 
-                    "roads":
-                        self._count(
+                    "transport_hubs":
+                        self._count_values(
                             inside,
-                            "highway",
-                        ),
+                            "amenity",
+                            {
+                                "bus_station",
+                                "ferry_terminal",
+                            },
+                        )
+                        +
+                         
+                        self._count_values(
+                             inside,
+                             "public_transport",
+                             {
+                                 "station",
+                                 "platform",
+                                 "stop_position",
+                             },
+                        )
+                        +
+
+                        self._count_values(
+                            inside,
+                            "railway",
+                            {
+                                "station",
+                                "halt",
+
+                            },
+                        ),    
+
+                        
 
                     "intersections":
                         0.0,
 
                     "distance_to_main_road":
-                        0.0
-                        if main_roads is None
-                        else float(
-                            center.distance(
-                                main_roads
+                        (
+                            1e9
+                            if main_roads is None
+                            else float(
+                                center.distance(
+                                    main_roads
+                                )
                             )
                         ),
 
@@ -351,39 +501,9 @@ class CityEnvironment(CityEnvironmentBase):
                             )
                         ),
 
-                    **class_features,
+                    # Raw land-use evidence
+                    **land_use_features,
                 }
-
-
-                # Save baseline values used
-                # for reclassification after actions
-                mapping = {
-                    "residential":
-                        "residential_buildings",
-
-                    "commercial":
-                        "commercial_facilities",
-
-                    "industrial":
-                        "industrial_facilities",
-
-                    "green":
-                        "green_features",
-                }
-
-                for function in mapping:
-
-                    features[
-                        f"_base_score_{function}"
-                    ] = scores[
-                        function
-                    ]
-
-                    features[
-                        f"_base_{function}"
-                    ] = class_features[
-                        mapping[function]
-                    ]
 
 
                 row_cells.append(
@@ -391,7 +511,7 @@ class CityEnvironment(CityEnvironmentBase):
                         row=r,
                         col=c,
                         district_id=district_id,
-                        land_use=land_use,
+                        land_use="no_data",
                         features=features,
                     )
                 )
@@ -402,7 +522,16 @@ class CityEnvironment(CityEnvironmentBase):
 
 
         # -------------------------------------------------
-        # Build district objects
+        # Initial FD classification
+        # -------------------------------------------------
+
+        self.classifier.classify_city(
+            cells
+        )
+
+
+        # -------------------------------------------------
+        # District objects
         # -------------------------------------------------
 
         districts = []
@@ -420,8 +549,10 @@ class CityEnvironment(CityEnvironmentBase):
                 for row in cells
                 for cell in row
 
-                if cell.district_id
-                == district_id
+                if (
+                    cell.district_id
+                    == district_id
+                )
             ]
 
             districts.append(
@@ -441,7 +572,77 @@ class CityEnvironment(CityEnvironmentBase):
 
 
     # =====================================================
-    # APPLY ACTION + RECLASSIFY
+    # APPLY NAMED ACTION
+    # =====================================================
+
+    def apply_action(
+        self,
+        city: CityState,
+        action_name: str,
+        cell_coords: list[tuple[int, int]],
+    ) -> CityState:
+        """
+        Use this method when the Agent sends:
+        action name + target cells.
+        """
+
+        if (
+            action_name
+            not in self.ACTION_EFFECTS
+        ):
+            raise ValueError(
+                "Unknown Action Bank action: "
+                f"{action_name}"
+            )
+
+        changes = (
+            self.ACTION_EFFECTS[
+                action_name
+            ]
+        )
+
+        for r, c in cell_coords:
+
+            cell = city.cells[r][c]
+
+            for feature, change in (
+                changes.items()
+            ):
+
+                if (
+                    feature
+                    == "_remove_green_feature"
+                ):
+
+                    self._remove_one_green_feature(
+                        cell
+                    )
+
+                    continue
+
+                cell.features[
+                    feature
+                ] = max(
+                    0.0,
+                    float(
+                        cell.features.get(
+                            feature,
+                            0.0,
+                        )
+                    )
+                    + change,
+                )
+
+        # Ni is city-wide, so keep all cells consistent.
+        self.classifier.classify_city(
+            city.cells
+        )
+
+        return city
+
+
+    # =====================================================
+    # BACKWARD-COMPATIBLE FEATURE-CHANGE API = old method , should be removed from this file and the interfaces file
     # =====================================================
 
     def apply_cell_changes(
@@ -450,6 +651,11 @@ class CityEnvironment(CityEnvironmentBase):
         cell_coords: list[tuple[int, int]],
         feature_changes: dict[str, float],
     ) -> CityState:
+        """
+        Retained because CityEnvironmentBase currently defines this method.
+
+        New simulation code can prefer apply_action().
+        """
 
         for r, c in cell_coords:
 
@@ -463,28 +669,27 @@ class CityEnvironment(CityEnvironmentBase):
                     feature
                 ] = max(
                     0.0,
-                    cell.features.get(
-                        feature,
-                        0.0,
+                    float(
+                        cell.features.get(
+                            feature,
+                            0.0,
+                        )
                     )
                     + change,
                 )
 
-
-            # Reclassify affected cell
-            cell.land_use = (
-                self.classifier
-                .reclassify(
-                    cell
-                )
-            )
+        self.classifier.classify_city(
+            city.cells
+        )
 
         return city
 
 
     # =====================================================
-    # RENDER MAP
+    # RENDER CURRENT CITY MAP
     # =====================================================
+
+    
 
     def render_city_map(
         self,
@@ -522,36 +727,35 @@ class CityEnvironment(CityEnvironmentBase):
                 "lightgray",
         }
 
+        grid = (
+            self.grid_gdf.copy()
+        )
 
-        # Copy original real grid
-        grid = self.grid_gdf.copy()
-
-
-        # Insert CURRENT simulation classifications
         grid["land_use"] = [
             city.cells[r][c].land_use
 
-            for r in range(city.rows)
-            for c in range(city.cols)
+            for r in range(
+                city.rows
+            )
+            for c in range(
+                city.cols
+            )
         ]
-
 
         grid["district_id"] = [
             city.cells[r][c].district_id
 
-            for r in range(city.rows)
-            for c in range(city.cols)
+            for r in range(
+                city.rows
+            )
+            for c in range(
+                city.cols
+            )
         ]
 
-
         fig, ax = plt.subplots(
-            figsize=(10, 10)
+            figsize=(12,12)
         )
-
-
-        # -------------------------------------------------
-        # OSM background
-        # -------------------------------------------------
 
         self.osm_gdf.plot(
             ax=ax,
@@ -560,11 +764,6 @@ class CityEnvironment(CityEnvironmentBase):
             linewidth=0.3,
             alpha=0.5,
         )
-
-
-        # -------------------------------------------------
-        # Land-use cells
-        # -------------------------------------------------
 
         for land_use, color in (
             colors.items()
@@ -586,11 +785,6 @@ class CityEnvironment(CityEnvironmentBase):
                 alpha=0.65,
             )
 
-
-        # -------------------------------------------------
-        # District borders
-        # -------------------------------------------------
-
         districts = grid.dissolve(
             by="district_id"
         )
@@ -601,13 +795,13 @@ class CityEnvironment(CityEnvironmentBase):
             linewidth=1.5,
         )
 
-
-        # District labels
         for district_id, row in (
             districts.iterrows()
         ):
 
-            point = row.geometry.centroid
+            point = (
+                row.geometry.centroid
+            )
 
             ax.text(
                 point.x,
@@ -617,11 +811,6 @@ class CityEnvironment(CityEnvironmentBase):
                 va="center",
                 fontweight="bold",
             )
-
-
-        # -------------------------------------------------
-        # Legend
-        # -------------------------------------------------
 
         legend = [
             mpatches.Patch(
@@ -641,25 +830,39 @@ class CityEnvironment(CityEnvironmentBase):
             loc="upper right",
         )
 
-
         ax.set_title(
             title
         )
 
+        minx, miny, maxx, maxy = grid.total_bounds
+
+        pad_x = (maxx -minx ) * 0.05
+        pad_y = (maxy -miny )* 0.05
+
+        ax.set_xlim(
+            minx - pad_x,
+            maxx+ pad_x,
+        )
+
+        ax.set_ylim(
+            miny- pad_y,
+            maxy + pad_y,
+        )
+
+        ax.set_aspect("equal")
+
         ax.set_axis_off()
 
-
-        # Make output directory if needed
         folder = os.path.dirname(
             output_path
         )
 
         if folder:
+
             os.makedirs(
                 folder,
                 exist_ok=True,
             )
-
 
         fig.savefig(
             output_path,
@@ -675,8 +878,190 @@ class CityEnvironment(CityEnvironmentBase):
 
 
     # =====================================================
+    # RAW LAND-USE FEATURE EXTRACTION
+    # =====================================================
+
+    def _extract_land_use_features(
+        self,
+        inside,
+    ) -> dict[str, float]:
+
+        counts = {
+            "residential_buildings": 0.0,
+            "commercial_buildings": 0.0,
+            "industrial_units": 0.0,
+            "parks": 0.0,
+            "green_areas": 0.0,
+            "green_corridors": 0.0,
+        }
+
+        for _, feature in (
+            inside.iterrows()
+        ):
+
+            building = self._tag(
+                feature.get(
+                    "building"
+                )
+            )
+
+            landuse = self._tag(
+                feature.get(
+                    "landuse"
+                )
+            )
+
+            leisure = self._tag(
+                feature.get(
+                    "leisure"
+                )
+            )
+
+            natural = self._tag(
+                feature.get(
+                    "natural"
+                )
+            )
+
+
+            if (
+                building in {
+                    "industrial",
+                    "warehouse",
+                    "factory",
+                }
+                or landuse
+                == "industrial"
+            ):
+
+                counts[
+                    "industrial_units"
+                ] += 1.0
+
+                continue
+
+
+            if (
+                leisure in {
+                    "park",
+                    "garden",
+                    "nature_reserve",
+                }
+            ):
+
+                counts[
+                    "parks"
+                ] += 1.0
+
+                continue
+
+
+            if (
+                landuse in {
+                    "grass",
+                    "forest",
+                    "meadow",
+                    "farmland",
+                    "recreation_ground",
+                }
+            ):
+
+                counts[
+                    "green_areas"
+                ] += 1.0
+
+                continue
+
+
+            if (
+                natural in {
+                    "wood",
+                    "grassland",
+                   
+                }
+            ):
+                counts[
+                    "green_areas"
+                ] += 1.0
+
+                continue
+
+
+            if (
+                building in {
+                    "commercial",
+                    "retail",
+                    "office",
+                    "hotel",
+                }
+                or landuse in {
+                    "commercial",
+                    "retail",
+                }
+            ):
+
+                counts[
+                    "commercial_buildings"
+                ] += 1.0
+
+                continue
+
+
+            if (
+                building in {
+                    "residential",
+                    "apartments",
+                    "house",
+                    "detached",
+                    "terrace",
+                    "dormitory",
+                    "semidetached_house",
+                    "bungalow",
+                }
+                or landuse
+                == "residential"
+            ):
+
+                counts[
+                    "residential_buildings"
+                ] += 1.0
+
+        return counts
+
+
+    # =====================================================
     # HELPERS
     # =====================================================
+
+    def _remove_one_green_feature(
+        self,
+        cell,
+    ):
+
+        for feature in (
+            "parks",
+            "green_corridors",
+            "green_areas",
+        ):
+
+            current = float(
+                cell.features.get(
+                    feature,
+                    0.0,
+                )
+            )
+
+            if current > 0.0:
+
+                cell.features[
+                    feature
+                ] = max(
+                    0.0,
+                    current - 1.0,
+                )
+
+                return
+
 
     def _count(
         self,
@@ -709,3 +1094,26 @@ class CityEnvironment(CityEnvironmentBase):
             .isin(values)
             .sum()
         )
+
+
+    def _tag(
+        self,
+        value,
+    ):
+
+        if value is None:
+            return None
+
+        value = str(
+            value
+        ).strip().lower()
+
+        if value in {
+            "",
+            "nan",
+            "none",
+            "<na>",
+        }:
+            return None
+
+        return value

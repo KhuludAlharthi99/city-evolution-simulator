@@ -1,401 +1,239 @@
 """
-    Land-use classification adapted from the functional-area
-    method used in:
+Land-use classification using a simplified Frequency Density (FD) method.
 
-    "Identification and analysis of urban functional area
-    in Hangzhou based on OSM and POI data"
+For each land-use function i:
 
-    Project rules:
-    - Empty cell -> no_data
-    - Dominant function >= 50% -> that function
-    - Otherwise -> mixed_use
-    """
+    Fi = ni / Ni
+    Ci = Fi / sum(Fi)
 
-import math
+where:
+    ni = the amount of function-i evidence in the current cell
+    Ni = the total amount of function-i evidence in the simulated city
+    Ci = the normalized functional proportion of function i in the cell
+
+Decision rule:
+    no land-use evidence       -> no_data
+    max(Ci) >= 0.50            -> dominant function
+    otherwise                  -> mixed_use
+
+Only these four functions compete for land use:
+    residential, commercial, industrial, green
+
+Schools, hospitals, worship places, roads, transport hubs, etc. remain
+ordinary Cell.features for Agent Behavior and E/P/A/L/S calculations.
+"""
+
 
 class LandUseClassifier:
 
-    WEIGHTS = {
-        "residential": 30,
-        "commercial": 25,
-        "industrial": 70,
-        "green": 80,
-    }
+    FUNCTIONS = (
+        "residential",
+        "commercial",
+        "industrial",
+        "green",
+    )
 
-    BANDWIDTH = 1000.0
+    DOMINANCE_THRESHOLD = 0.50
 
 
-    # -------------------------------------------------
-    # Initial OSM classification
-    # -------------------------------------------------
+    def function_counts(self, features):
+        """
+        Derive four classifier evidence values from REAL urban features.
 
-    def extract_pois(self, osm):
+        No separate mutable 'commercial_facilities' state is kept.
+        Agent actions change the raw feature itself (shops, parks, etc.),
+        and these counts are derived again whenever classification runs.
+        """
 
-        pois = []
+        residential = max(
+            0.0,
+            float(
+                features.get(
+                    "residential_buildings",
+                    0.0,
+                )
+            ),
+        )
 
-        for _, feature in osm.iterrows():
+        commercial = sum(
+            max(
+                0.0,
+                float(features.get(name, 0.0)),
+            )
+            for name in (
+                "shops",
+                "offices",
+                "commercial_amenities",
+                "commercial_buildings",
+            )
+        )
 
-            function = self._get_function(feature)
+        industrial = max(
+            0.0,
+            float(
+                features.get(
+                    "industrial_units",
+                    0.0,
+                )
+            ),
+        )
 
-            if function is None:
-                continue
+        green = sum(
+            max(
+                0.0,
+                float(features.get(name, 0.0)),
+            )
+            for name in (
+                "parks",
+                "green_areas",
+                "green_corridors",
+            )
+        )
 
-            point = feature.geometry.representative_point()
+        return {
+            "residential": residential,
+            "commercial": commercial,
+            "industrial": industrial,
+            "green": green,
+        }
 
-            pois.append(
-                (
-                    point.x,
-                    point.y,
+
+    def city_totals(self, cells):
+        """Calculate Ni for each function across the whole city."""
+
+        totals = {
+            function: 0.0
+            for function in self.FUNCTIONS
+        }
+
+        for row in cells:
+            for cell in row:
+
+                counts = self.function_counts(
+                    cell.features
+                )
+
+                for function in self.FUNCTIONS:
+                    totals[function] += counts[function]
+
+        return totals
+
+
+    def functional_proportions(self, cell, totals):
+        """
+        Return:
+            counts      = ni
+            fd          = Fi = ni/Ni
+            proportions = Ci = Fi/sum(Fi)
+        """
+
+        counts = self.function_counts(
+            cell.features
+        )
+
+        fd = {}
+
+        for function in self.FUNCTIONS:
+
+            ni = counts[function]
+            Ni = float(
+                totals.get(
                     function,
+                    0.0,
                 )
             )
 
-        return pois
-
-
-    def initial_scores(
-        self,
-        geometry,
-        pois,
-    ):
-
-        center = geometry.centroid
-
-        scores = {
-            name: 0.0
-            for name in self.WEIGHTS
-        }
-
-        for x, y, function in pois:
-
-            distance = math.hypot(
-                x - center.x,
-                y - center.y,
+            fd[function] = (
+                ni / Ni
+                if Ni > 0.0
+                else 0.0
             )
 
-            if distance >= self.BANDWIDTH:
-                continue
+        fd_sum = sum(fd.values())
 
-            kde = (
-                1
-                - (
-                    distance
-                    / self.BANDWIDTH
-                ) ** 2
-            ) ** 2
+        if fd_sum == 0.0:
 
-            scores[function] += (
-                kde
-                * self.WEIGHTS[function]
+            proportions = {
+                function: 0.0
+                for function in self.FUNCTIONS
+            }
+
+        else:
+
+            proportions = {
+                function:
+                    fd[function] / fd_sum
+                for function in self.FUNCTIONS
+            }
+
+        return counts, fd, proportions
+
+
+    def classify_cell(self, cell, totals):
+        """
+        Classify one cell and store transparent diagnostic values.
+        """
+
+        counts, fd, proportions = (
+            self.functional_proportions(
+                cell,
+                totals,
             )
-
-        return scores
-
-
-    # -------------------------------------------------
-    # Initial physical counts used for later changes
-    # -------------------------------------------------
-
-    def classification_features(
-        self,
-        inside,
-    ):
-
-        residential = 0
-        commercial = 0
-        industrial = 0
-        green = 0
-
-        for _, feature in inside.iterrows():
-
-            function = self._get_function(
-                feature
-            )
-
-            if function == "residential":
-                residential += 1
-
-            elif function == "commercial":
-                commercial += 1
-
-            elif function == "industrial":
-                industrial += 1
-
-            elif function == "green":
-                green += 1
-
-        return {
-            "residential_buildings":
-                float(residential),
-
-            "commercial_facilities":
-                float(commercial),
-
-            "industrial_facilities":
-                float(industrial),
-
-            "green_features":
-                float(green),
-        }
-
-
-    # -------------------------------------------------
-    # Classification
-    # -------------------------------------------------
-
-    def classify_scores(
-        self,
-        scores,
-        has_features=True,
-    ):
-
-        if not has_features:
-            return "no_data"
-
-        total = sum(
-            scores.values()
         )
 
-        if total == 0:
-            return "mixed_use"
+        for function in self.FUNCTIONS:
 
-        ratios = {
-            name: score / total
-            for name, score
-            in scores.items()
-        }
+            cell.features[
+                f"classifier_count_{function}"
+            ] = counts[function]
 
-        land_use, ratio = max(
-            ratios.items(),
+            cell.features[
+                f"fd_{function}"
+            ] = fd[function]
+
+            cell.features[
+                f"proportion_{function}"
+            ] = proportions[function]
+
+        if sum(counts.values()) == 0.0:
+            return "no_data"
+
+        dominant_function, dominant_share = max(
+            proportions.items(),
             key=lambda item: item[1],
         )
 
-        if ratio >= 0.50:
-            return land_use
+        if (
+            dominant_share
+            >= self.DOMINANCE_THRESHOLD
+        ):
+            return dominant_function
 
+        # The source literature can distinguish mixed/comprehensive
+        # cases. This simulator uses one non-dominant class.
         return "mixed_use"
 
 
-    # -------------------------------------------------
-    # Reclassification after an Agent action
-    # -------------------------------------------------
+    def classify_city(self, cells):
+        """
+        Reclassify every cell.
 
-    def reclassify(self, cell):
+        This is city-wide because an action can change Ni, the denominator
+        used by every cell's FD value.
+        """
 
-        scores = {
-            "residential":
-                cell.features.get(
-                    "_base_score_residential",
-                    0.0,
-                ),
+        totals = self.city_totals(
+            cells
+        )
 
-            "commercial":
-                cell.features.get(
-                    "_base_score_commercial",
-                    0.0,
-                ),
+        for row in cells:
+            for cell in row:
 
-            "industrial":
-                cell.features.get(
-                    "_base_score_industrial",
-                    0.0,
-                ),
-
-            "green":
-                cell.features.get(
-                    "_base_score_green",
-                    0.0,
-                ),
-        }
-
-        current = {
-            "residential":
-                cell.features.get(
-                    "residential_buildings",
-                    0.0,
-                ),
-
-            "commercial":
-                cell.features.get(
-                    "commercial_facilities",
-                    0.0,
-                ),
-
-            "industrial":
-                cell.features.get(
-                    "industrial_facilities",
-                    0.0,
-                ),
-
-            "green":
-                cell.features.get(
-                    "green_features",
-                    0.0,
-                ),
-        }
-
-        baseline = {
-            function:
-                cell.features.get(
-                    f"_base_{function}",
-                    0.0,
+                cell.land_use = (
+                    self.classify_cell(
+                        cell,
+                        totals,
+                    )
                 )
 
-            for function in current
-        }
-
-        # Apply only the changes introduced
-        # during the simulation.
-        for function in current:
-
-            difference = (
-                current[function]
-                - baseline[function]
-            )
-
-            scores[function] = max(
-                0.0,
-                scores[function]
-                + difference
-                * self.WEIGHTS[function],
-            )
-
-        has_features = any(
-            value > 0
-            for key, value
-            in cell.features.items()
-            if not key.startswith("_")
-        )
-
-        return self.classify_scores(
-            scores,
-            has_features,
-        )
-
-
-    # -------------------------------------------------
-    # OSM -> functional category
-    # -------------------------------------------------
-
-    def _get_function(
-        self,
-        feature,
-    ):
-
-        building = self._tag(
-            feature.get("building")
-        )
-
-        landuse = self._tag(
-            feature.get("landuse")
-        )
-
-        leisure = self._tag(
-            feature.get("leisure")
-        )
-
-        amenity = self._tag(
-            feature.get("amenity")
-        )
-
-        shop = self._tag(
-            feature.get("shop")
-        )
-
-        office = self._tag(
-            feature.get("office")
-        )
-
-
-        if (
-            building in {
-                "industrial",
-                "warehouse",
-                "factory",
-            }
-            or landuse == "industrial"
-        ):
-            return "industrial"
-
-
-        if (
-            leisure in {
-                "park",
-                "garden",
-                "recreation_ground",
-            }
-            or landuse in {
-                "grass",
-                "forest",
-                "meadow",
-            }
-        ):
-            return "green"
-
-
-        if (
-            building in {
-                "commercial",
-                "retail",
-                "office",
-                "hotel",
-            }
-
-            or landuse in {
-                "commercial",
-                "retail",
-            }
-
-            or shop is not None
-            or office is not None
-
-            or amenity in {
-                "restaurant",
-                "cafe",
-                "fast_food",
-                "bank",
-                "pharmacy",
-                "marketplace",
-            }
-        ):
-            return "commercial"
-
-
-        if (
-            building in {
-                "residential",
-                "apartments",
-                "house",
-                "detached",
-                "terrace",
-                "dormitory",
-            }
-
-            or landuse == "residential"
-        ):
-            return "residential"
-
-        return None
-
-
-    def _tag(
-        self,
-        value,
-    ):
-
-        if value is None:
-            return None
-
-        value = str(
-            value
-        ).strip().lower()
-
-        if value in {
-            "",
-            "nan",
-            "none",
-            "<na>",
-        }:
-            return None
-
-        return value
+        return totals
