@@ -333,10 +333,10 @@ def main():
 
                 continue
 
-            environment.apply_cell_changes(
+            environment.apply_action(
                 city,
+                action.action_name,
                 action.target_cells,
-                action.feature_changes,
             )
 
             print(
