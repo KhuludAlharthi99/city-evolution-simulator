@@ -294,7 +294,97 @@ class DistrictAgentBehavior(AgentBehaviorBase):
         district: District,
         city: CityState,
     ) -> list[ActionChoice]:
-        """Generate feasible actions for a district."""
+        """Generate feasible (logical) actions for a district.
+
+        Actions are only generated where they make urban sense:
+        compatible land use, per-cell capacity limits, and multi-cell
+        actions built on connected (touching) cells.
+        """
+
+        forbidden_land_use = {
+            "Add Shop": {"industrial", "green"},
+            "Add Residential Building": {"industrial", "green", "commercial"},
+            "Build Industrial Zone": {
+                "residential", "green", "commercial", "mixed_use",
+            },
+            "Add School": {"industrial", "green"},
+            "Add Hospital": {"industrial", "green"},
+            "Add Public Transport Hub": {"green"},
+            "Expand Road Access": {"green"},
+            "Develop Urban Park": {"industrial", "commercial"},
+            "Build Commercial Center": {"industrial", "green", "residential"},
+            "Create Green Corridor": {"industrial", "commercial"},
+        }
+
+        # Maximum amount of a feature one cell can hold
+        max_per_cell = {
+            "shops": 5,
+            "schools": 1,
+            "hospitals": 1,
+            "transport_hubs": 1,
+        }
+
+        max_frontier = 300
+
+        def is_allowed(action_name, cell, feature_name):
+            """Is this action sensible on this cell?"""
+
+            if cell.land_use in forbidden_land_use.get(action_name, set()):
+                return False
+
+            cap = max_per_cell.get(feature_name)
+
+            if cap is not None and cell.features.get(feature_name, 0.0) >= cap:
+                return False
+
+            return True
+
+        def connected_groups(cells, size):
+            """Return connected (4-neighbour) groups of `size` cells."""
+
+            if size <= 0 or len(cells) < size:
+                return []
+
+            cell_map = {(cell.row, cell.col): cell for cell in cells}
+
+            level = {frozenset([coord]) for coord in cell_map}
+
+            for _ in range(size - 1):
+
+                if len(level) > max_frontier:
+                    level = set(
+                        random.sample(sorted(level, key=sorted), max_frontier)
+                    )
+
+                next_level = set()
+
+                for group in level:
+
+                    for row, col in group:
+
+                        for d_row, d_col in (
+                            (1, 0), (-1, 0), (0, 1), (0, -1)
+                        ):
+
+                            neighbor = (row + d_row, col + d_col)
+
+                            if neighbor in cell_map and neighbor not in group:
+                                next_level.add(group | {neighbor})
+
+                level = next_level
+
+                if not level:
+                    return []
+
+            groups = sorted(level, key=sorted)
+
+            if len(groups) > MAX_TARGET_GROUPS_PER_SIZE:
+                groups = random.sample(groups, MAX_TARGET_GROUPS_PER_SIZE)
+
+            return [
+                [cell_map[coord] for coord in sorted(group)]
+                for group in groups
+            ]
 
         district_cells = [
             city.cells[row][col] for row, col in district.cell_coords
@@ -307,14 +397,15 @@ class DistrictAgentBehavior(AgentBehaviorBase):
 
             cell_coord = (cell.row, cell.col)
 
-            # Add Shop
-            feasible_actions.append(
-                ActionChoice(
-                    action_name="Add Shop",
-                    target_cells=[cell_coord],
-                    feature_changes={"shops": 1},
+            # Add Shop (only on suitable land use, below the shop cap)
+            if is_allowed("Add Shop", cell, "shops"):
+                feasible_actions.append(
+                    ActionChoice(
+                        action_name="Add Shop",
+                        target_cells=[cell_coord],
+                        feature_changes={"shops": 1},
+                    )
                 )
-            )
 
             # Remove actions
             remove_actions = [
@@ -339,7 +430,7 @@ class DistrictAgentBehavior(AgentBehaviorBase):
                         )
                     )
 
-        # Multi-cell actions
+        # Multi-cell actions (connected cells on compatible land only)
         multi_cell_actions = [
             ("Add Residential Building", 1, 3, {"buildings": 1}),
             ("Build Industrial Zone", 4, 6, {"industrial_units": 1}),
@@ -352,12 +443,17 @@ class DistrictAgentBehavior(AgentBehaviorBase):
 
         for action_name, min_size, max_size, changes in multi_cell_actions:
 
+            feature_name = next(iter(changes))
+
+            eligible_cells = [
+                cell
+                for cell in district_cells
+                if is_allowed(action_name, cell, feature_name)
+            ]
+
             for size in range(min_size, max_size + 1):
 
-                if len(district_cells) < size:
-                    continue
-
-                groups = self._limited_combinations(district_cells, size)
+                groups = connected_groups(eligible_cells, size)
 
                 for group in groups:
 
@@ -374,38 +470,31 @@ class DistrictAgentBehavior(AgentBehaviorBase):
                         )
                     )
 
-        # Build Commercial Center
+        # Build Commercial Center (connected block of suitable cells)
+        commercial_cells = [
+            cell
+            for cell in district_cells
+            if is_allowed("Build Commercial Center", cell, "shops")
+        ]
+
         for size in range(3, 6):
 
-            for cell in district_cells:
+            groups = connected_groups(commercial_cells, size)
 
-                adjacent_cells = self._get_adjacent_cells(
-                    cell, district_cells
-                )
+            for group in groups:
 
-                if len(adjacent_cells) < size - 1:
-                    continue
+                target_cells = [(item.row, item.col) for item in group]
 
-                groups = self._limited_combinations(
-                    adjacent_cells, size - 1
-                )
-
-                for group in groups:
-
-                    target_cells = [
-                        (item.row, item.col) for item in [cell, *group]
-                    ]
-
-                    feasible_actions.append(
-                        ActionChoice(
-                            action_name="Build Commercial Center",
-                            target_cells=target_cells,
-                            # One total shop distributed across the cells
-                            feature_changes=self._spread(
-                                {"shops": 1}, len(target_cells)
-                            ),
-                        )
+                feasible_actions.append(
+                    ActionChoice(
+                        action_name="Build Commercial Center",
+                        target_cells=target_cells,
+                        # One total shop distributed across the cells
+                        feature_changes=self._spread(
+                            {"shops": 1}, len(target_cells)
+                        ),
                     )
+                )
 
         # Create Green Corridor
         park_cells = [
@@ -420,16 +509,24 @@ class DistrictAgentBehavior(AgentBehaviorBase):
                 park1, park2, district_cells
             )
 
-            if path is not None:
+            if path is None:
+                continue
 
-                feasible_actions.append(
-                    ActionChoice(
-                        action_name="Create Green Corridor",
-                        target_cells=[(cell.row, cell.col) for cell in path],
-                        # One total park unit spread across the path
-                        feature_changes=self._spread({"parks": 1}, len(path)),
-                    )
+            # The corridor must not cross industrial / commercial land
+            if any(
+                cell.land_use in forbidden_land_use["Create Green Corridor"]
+                for cell in path
+            ):
+                continue
+
+            feasible_actions.append(
+                ActionChoice(
+                    action_name="Create Green Corridor",
+                    target_cells=[(cell.row, cell.col) for cell in path],
+                    # One total park unit spread across the path
+                    feature_changes=self._spread({"parks": 1}, len(path)),
                 )
+            )
 
         return feasible_actions
 
@@ -520,20 +617,20 @@ class DistrictAgentBehavior(AgentBehaviorBase):
         config: ScenarioConfig,
         environment: CityEnvironmentBase,
     ) -> Optional[ActionChoice]:
-        """Select the action with the highest positive improvement.
+        """Choose a high-improvement action without always favoring one option.
 
-        Actions with (almost) equal improvement are tied, and one of
-        them is picked at random so the first action in the list does
-        not always win.
+        Every action is evaluated on a temporary copy of the city. The agent
+        then chooses randomly among actions whose improvement is close to the
+        best result. This preserves performance-driven selection while avoiding
+        identical choices when several actions have nearly equal results.
         """
+        if not feasible_actions:
+            return None
 
-        candidates = []
-        best_improvement = 0.0
+        scored_actions: list[tuple[ActionChoice, float]] = []
 
         for action in feasible_actions:
-
             temporary_city = deepcopy(city)
-
             temporary_city = environment.apply_cell_changes(
                 temporary_city,
                 action.target_cells,
@@ -541,35 +638,43 @@ class DistrictAgentBehavior(AgentBehaviorBase):
             )
 
             temporary_district = next(
-                district_item
-                for district_item in temporary_city.districts
-                if district_item.district_id == district.district_id
+                (
+                    district_item
+                    for district_item in temporary_city.districts
+                    if district_item.district_id == district.district_id
+                ),
+                None,
             )
+            if temporary_district is None:
+                continue
 
             new_criteria = self.compute_urban_criteria(
                 temporary_district,
                 temporary_city,
             )
-
             new_performance = self.compute_local_performance(
                 agent,
                 new_criteria,
                 config,
             )
-
             improvement = new_performance - current_performance
 
-            if improvement > best_improvement + EPS:
-                best_improvement = improvement
-                candidates = [action]
+            # Keep only actions that genuinely improve this agent's score.
+            if improvement > EPS:
+                scored_actions.append((action, improvement))
 
-            elif (
-                improvement > EPS
-                and abs(improvement - best_improvement) <= EPS
-            ):
-                candidates.append(action)
-
-        if not candidates:
+        if not scored_actions:
             return None
 
-        return random.choice(candidates)
+        best_improvement = max(score for _, score in scored_actions)
+
+        # Treat results within 5% of the best as near-equal. This adds some
+        # variety without allowing a clearly worse action to beat the best one.
+        tolerance = max(EPS, abs(best_improvement) * 0.05)
+        near_best = [
+            action
+            for action, score in scored_actions
+            if best_improvement - score <= tolerance
+        ]
+
+        return random.choice(near_best)
