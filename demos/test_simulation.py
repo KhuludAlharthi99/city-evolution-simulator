@@ -1,3 +1,7 @@
+#for test only
+#from test_agent_action_scoring import test_agent_action_scores
+########
+
 from copy import deepcopy
 import os
 
@@ -15,7 +19,7 @@ from city_evolution_simulator.cultural_evolution import (
 from city_evolution_simulator.visualization import CityVisualization
 
 
-MAP_PATH = "data/test_map.osm"
+MAP_PATH = "data/taif_map.osm"
 ROUNDS = 30
 
 AGENT_TYPES = [
@@ -80,7 +84,7 @@ def main():
     agent_behavior = DistrictAgentBehavior()
     culture = BeliefSpaceCulturalEvolution()
     visualization = CityVisualization(
-        output_dir="outputs/integration_test"
+        output_dir= "outputs/integration_test"
     )
 
 
@@ -180,6 +184,36 @@ def main():
     ]
 
 
+    # =========================================================
+    # DIAGNOSTIC TEST — ECONOMIC AGENT
+    # =========================================================
+
+    #test_agent_action_scores(
+     #  agent_behavior=agent_behavior,
+      # agent=agents[0],
+       #district=city.districts[agents[0].district_id],
+       #city=city,
+       #config=config,
+       #environment=environment,
+       #use_saturation=False,
+    #)
+
+    # =========================================================
+    # DIAGNOSTIC TEST — INDUSTRIAL AGENT
+    # =========================================================
+
+    #test_agent_action_scores(
+     #  agent_behavior=agent_behavior,
+      # agent=agents[4],
+       #district=city.districts[agents[4].district_id],
+       #city=city,
+       #config=config,
+       #environment=environment,
+       #use_saturation=False,
+    #)
+    #raise SystemExit
+
+
      
     #RUN SIMULATION
 
@@ -215,24 +249,14 @@ def main():
                 )
             )
 
-        
-
-            feasible_actions = (
-                agent_behavior.get_feasible_actions(
+            agent.initial_action = (
+                agent_behavior.select_action(
+                    agent,
                     district,
                     city,
-                )
-            )
-
-            agent.initial_action = (
-               agent_behavior.select_action(
-                   agent,
-                   district,
-                   city,
-                   feasible_actions,
-                   performance,
-                   config,
-                   environment,
+                    performance,
+                    config,
+                    environment,
                 )
             )
 
@@ -254,11 +278,32 @@ def main():
 
         
         # B.CULTURAL EVOLUTION
-        
+
+       ####for test only #########
+       # print("\nPersonality weights BEFORE culture:")
+
+        #for agent in agents:
+        #    print(
+               # f"Agent {agent.agent_id}: "
+              #  f"{agent.personality_weights}"
+          #  )
+        ###################test end #########
 
         changed_agents = culture.step(
             agents
         )
+
+        ####for test only #########
+
+       # print("\nPersonality weights AFTER culture:")
+
+        #for agent in agents:
+         #   print(
+             #   f"Agent {agent.agent_id}: "
+              #  f"{agent.personality_weights}"
+          #  )
+
+            #########test end########
 
         print(
             "Agents changed by culture:",
@@ -294,21 +339,11 @@ def main():
                 )
             )
 
-        
-
-            feasible_actions = (
-                agent_behavior.get_feasible_actions(
-                    district,
-                    city,
-                )
-            )
-
             agent.final_action = (
                 agent_behavior.select_action(
                     agent,
                     district,
                     city,
-                    feasible_actions,
                     performance,
                     config,
                     environment,
@@ -333,11 +368,12 @@ def main():
 
                 continue
 
+
             environment.apply_action(
                 city,
                 action.action_name,
                 action.target_cells,
-            )
+            ) 
 
             print(
                 f"Agent {agent.agent_id} applied: "

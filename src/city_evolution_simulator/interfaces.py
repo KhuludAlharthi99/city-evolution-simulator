@@ -373,22 +373,7 @@ class AgentBehaviorBase(ABC):
         """
         raise NotImplementedError("TODO: implement weighted performance formula (Section 4.2.4.3)")
 
-   
 
-    @abstractmethod
-    def get_feasible_actions(self, district: District, city: CityState) -> list[ActionChoice]:
-        """Generate all currently feasible action-location combinations
-        for the district.
-
-        Each ActionChoice contains:
-        - the action name
-        - the target cell(s)
-        - feature_changes: dict[str, float]
-
-        Only locations satisfying the action's spatial requirements
-        should be returned.
-        """
-        raise NotImplementedError("TODO: implement feasibility check against Table 4.3 (Section 4.2.4.4)")
 
     @abstractmethod
     def select_action(self,agent: DistrictAgent,district: District,city: CityState,feasible_actions: list[ActionChoice],
