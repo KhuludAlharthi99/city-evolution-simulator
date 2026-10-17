@@ -1,6 +1,3 @@
-# urban_criteria.py
-
-
 def normalize_density(count, total, use_saturation=True):
     """
     Converts a raw feature count into a district density.

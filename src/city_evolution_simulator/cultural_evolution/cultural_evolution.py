@@ -1,6 +1,6 @@
 """
 Cultural Evolution module.
- 
+
 
 Implements the belief-space influence/resistance mechanism from
 Section 4.2.5 (Algorithm 1), adapted from Alharthi et al., "Resist/Influence!
@@ -28,12 +28,36 @@ from city_evolution_simulator.interfaces import (
 
 class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
-    def __init__(self, noise_strength: float = 0.01, verbose: bool = False):
+    def __init__(
+        self,
+        noise_strength: float = 0.01,
+        verbose: bool = True,
+        differentiation_threshold: float = 0.90,
+        convergence_threshold: float = 0.75,
+        max_differentiation_rate: float = 0.30,
+    ):
         self.noise_strength = noise_strength
         self.verbose = verbose
 
         self.social_transmission = []
         self.self_updates = []
+
+        # Differentiation mechanism:
+        # agents first converge normally, then gradually reassert their
+        # original personalities after population convergence becomes high.
+        self.differentiation_threshold = differentiation_threshold
+        self.convergence_threshold = convergence_threshold
+        self.max_differentiation_rate = max_differentiation_rate
+        self.initial_personalities = {}
+
+        # Differentiation switches on when convergence reaches the upper
+        # threshold and switches off when convergence reaches the lower
+        # threshold.
+        self.differentiation_phase = False
+        self.differentiation_rounds = 0
+
+        # Only used for verbose output.
+        self.cultural_round = 0
 
 #####################
     def get_neighbors(
@@ -152,6 +176,89 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
         return changed
 
 #######################
+    def compute_convergence(
+        self,
+        agents: list[DistrictAgent],
+    ) -> float:
+        """
+        Measure similarity between the current agent personalities.
+
+        This matches the project's existing metric:
+            diversity = mean pairwise Euclidean distance
+            convergence = 1 / (1 + diversity)
+        """
+
+        if len(agents) < 2:
+            return 1.0
+
+        distances = []
+
+        for i in range(len(agents)):
+            for j in range(i + 1, len(agents)):
+
+                distance = sum(
+                    (
+                        agents[i].personality_weights[criterion]
+                        - agents[j].personality_weights[criterion]
+                    ) ** 2
+                    for criterion in URBAN_CRITERIA
+                ) ** 0.5
+
+                distances.append(distance)
+
+        diversity = sum(distances) / len(distances)
+
+        return 1.0 / (1.0 + diversity)
+
+#####################
+    def apply_differentiation(
+        self,
+        agents: list[DistrictAgent],
+        differentiation_rate: float,
+    ) -> list[int]:
+        """
+        Move each agent slightly back toward its own original personality.
+        """
+
+        changed_agent_ids = []
+
+        for agent in agents:
+
+            original_personality = self.initial_personalities.get(
+                agent.agent_id
+            )
+
+            if original_personality is None:
+                continue
+
+            old_personality = agent.personality_weights.copy()
+            new_personality = {}
+
+            for criterion in URBAN_CRITERIA:
+
+                current_value = old_personality[criterion]
+                original_value = original_personality[criterion]
+
+                new_personality[criterion] = (
+                    current_value
+                    + differentiation_rate
+                    * (original_value - current_value)
+                )
+
+            new_personality = self._normalize_weights(
+                new_personality
+            )
+
+            if self._weights_changed(
+                old_personality,
+                new_personality,
+            ):
+                agent.personality_weights = new_personality
+                changed_agent_ids.append(agent.agent_id)
+
+        return changed_agent_ids
+
+#####################
     def step(
         self,
         agents: list[DistrictAgent],
@@ -166,6 +273,16 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
         Beliefs update sequentially during interaction.
         Resistance is applied once after all interactions.
         """
+
+        self.cultural_round += 1
+
+        # Save each agent's original personality once. These values stay
+        # unchanged and act as identity anchors for differentiation.
+        for agent in agents:
+            if agent.agent_id not in self.initial_personalities:
+                self.initial_personalities[agent.agent_id] = (
+                    agent.personality_weights.copy()
+                )
 
         interacted_pairs = set()
         influenced_agent_ids = set()
@@ -284,8 +401,137 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
                     agent.agent_id
                 )
 
+        # ------------------------------------------------------------
+        # Convergence / differentiation phase switching
+        # ------------------------------------------------------------
 
-       
+        # Measure convergence after the normal influence/resistance process.
+        convergence_before = self.compute_convergence(
+            agents
+        )
+
+        # If the agents become too similar, start differentiation.
+        if (
+            not self.differentiation_phase
+            and convergence_before >= self.differentiation_threshold
+        ):
+            self.differentiation_phase = True
+            self.differentiation_rounds = 0
+
+        
+
+        differentiation_rate = 0.0
+        differentiated_agent_ids = []
+
+        if self.differentiation_phase:
+
+            self.differentiation_rounds += 1
+
+            # Slowly increase differentiation strength over the first
+            # 10 differentiation rounds, then keep it at the maximum.
+            growth = min(
+                self.differentiation_rounds / 10.0,
+                1.0,
+            )
+
+            differentiation_rate = (
+                self.max_differentiation_rate
+                * growth
+            )
+
+            differentiated_agent_ids = self.apply_differentiation(
+                agents,
+                differentiation_rate,
+            )
+
+            for agent_id in differentiated_agent_ids:
+                if agent_id not in self.self_updates:
+                    self.self_updates.append(agent_id)
+
+        convergence_after = self.compute_convergence(
+            agents
+        )
+        if (
+            self.differentiation_phase
+            and convergence_after <= self.convergence_threshold
+
+        ):
+            self.differentiation_phase = False
+            self.differentiation_rounds = 0
+
+        if self.verbose:
+
+            print()
+            print("=" * 90)
+            print(
+                f"CULTURAL EVOLUTION - ROUND "
+                f"{self.cultural_round}"
+            )
+            print("=" * 90)
+
+            print(
+                f"Convergence before differentiation: "
+                f"{convergence_before:.6f}"
+            )
+
+            print(
+                f"Differentiation threshold: "
+                f"{self.differentiation_threshold}"
+            )
+
+            print(
+                f"Convergence threshold: "
+                f"{self.convergence_threshold}"
+            )
+
+            print(
+                f"Differentiation phase active: "
+                f"{self.differentiation_phase}"
+            )
+
+            print(
+                f"Differentiation rounds since activation: "
+                f"{self.differentiation_rounds}"
+            )
+
+            print(
+                f"Differentiation rate: "
+                f"{differentiation_rate:.6f}"
+            )
+
+            print(
+                f"Differentiated agents: "
+                f"{differentiated_agent_ids}"
+            )
+
+            print(
+                f"Convergence after differentiation: "
+                f"{convergence_after:.6f}"
+            )
+
+            print(
+                f"Changed agents this round: "
+                f"{self.self_updates}"
+            )
+
+            print(
+                "\nAgent personalities after cultural evolution:"
+            )
+
+            for agent in agents:
+
+                weights = agent.personality_weights
+
+                print(
+                    f"  Agent {agent.agent_id} "
+                    f"({agent.agent_type}): "
+                    f"E={weights['E']:.4f}  "
+                    f"P={weights['P']:.4f}  "
+                    f"A={weights['A']:.4f}  "
+                    f"L={weights['L']:.4f}  "
+                    f"S={weights['S']:.4f}"
+                )
+
         return self.self_updates
 
 ######################

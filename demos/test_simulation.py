@@ -169,7 +169,7 @@ def main():
         print(
             f"  Agent {agent.agent_id}: "
             f"{agent.agent_type} "
-            f"→ District {agent.district_id}"
+            f"-> District {agent.district_id}"
         )
 
 

@@ -160,6 +160,26 @@ ACTION_TARGET_FEATURE = {
 }
 
 
+# =========================================================
+# ACTION -> TARGET LAND-USE TYPE
+# =========================================================
+# Used only for land-use addition actions.
+# These actions try to expand an existing cluster by
+# targeting a non-matching cell next to the same land-use.
+
+ACTION_TARGET_LAND_USE = {
+    "Add Shop": "commercial",
+    "Build Commercial Center": "commercial",
+
+    "Add Residential Building": "residential",
+
+    "Build Industrial Zone": "industrial",
+
+    "Develop Urban Park": "green",
+    "Create Green Corridor": "green",
+}
+
+
 REMOVAL_ACTIONS = {
     "Remove Shop",
     "Remove Residential Building",
@@ -545,6 +565,41 @@ class DistrictAgentBehavior(AgentBehaviorBase):
     # SELECT TARGET CELL
     # =====================================================
 
+    def _count_same_land_use_neighbors(
+        self,
+        cell,
+        city: CityState,
+        target_land_use: str,
+    ) -> int:
+
+        """
+        Count direct neighbors (up, down, left, right)
+        that are already classified as target_land_use.
+        """
+
+        count = 0
+
+        neighbor_coords = [
+            (cell.row - 1, cell.col),
+            (cell.row + 1, cell.col),
+            (cell.row, cell.col - 1),
+            (cell.row, cell.col + 1),
+        ]
+
+        for row, col in neighbor_coords:
+
+            if (
+                0 <= row < city.rows
+                and 0 <= col < city.cols
+            ):
+                neighbor = city.cells[row][col]
+
+                if neighbor.land_use == target_land_use:
+                    count += 1
+
+        return count
+
+
     def _select_target_cell(
         self,
         action_name: str,
@@ -555,7 +610,22 @@ class DistrictAgentBehavior(AgentBehaviorBase):
         """
         Select ONE target cell.
 
-        Addition:
+        Land-use addition actions:
+            first try to expand an existing land-use cluster
+            by choosing a non-matching cell next to an already
+            classified cell of the same target land-use.
+
+            If several candidates exist, prefer the cell that
+            touches the largest number of same-type neighbors.
+
+            If there is still a tie, use the old rule:
+            choose the cell with the lowest amount of the
+            target feature.
+
+            If no adjacent candidate exists, fall back to the
+            old addition rule.
+
+        Other addition actions:
             choose the cell with the lowest amount
             of the target feature.
 
@@ -640,7 +710,64 @@ class DistrictAgentBehavior(AgentBehaviorBase):
 
 
         # -------------------------------------------------
-        # ADD ACTION
+        # LAND-USE ADD ACTION
+        # -------------------------------------------------
+
+        target_land_use = ACTION_TARGET_LAND_USE.get(
+            action_name
+        )
+
+        if target_land_use is not None:
+
+            adjacent_candidates = []
+
+            for cell in cells:
+
+                # Do not add the action to a cell that is
+                # already classified as the target land-use.
+                if cell.land_use == target_land_use:
+                    continue
+
+                neighbor_count = (
+                    self._count_same_land_use_neighbors(
+                        cell,
+                        city,
+                        target_land_use,
+                    )
+                )
+
+                if neighbor_count > 0:
+                    adjacent_candidates.append(
+                        (cell, neighbor_count)
+                    )
+
+            if adjacent_candidates:
+
+                max_neighbors = max(
+                    neighbor_count
+                    for _, neighbor_count
+                    in adjacent_candidates
+                )
+
+                best_candidates = [
+                    cell
+                    for cell, neighbor_count
+                    in adjacent_candidates
+                    if neighbor_count == max_neighbors
+                ]
+
+                # Tie-break using the old targeting rule.
+                return min(
+                    best_candidates,
+                    key=lambda cell: cell.features.get(
+                        feature_name,
+                        0.0,
+                    ),
+                )
+
+
+        # -------------------------------------------------
+        # ADD ACTION FALLBACK / NON-LAND-USE ACTION
         # -------------------------------------------------
 
         return min(
