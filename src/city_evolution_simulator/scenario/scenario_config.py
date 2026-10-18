@@ -94,3 +94,62 @@ class CityScenarioConfig(ScenarioConfigBase):
             raise ValueError("Grid cell count must be divisible by num_districts")
         if len(config.agents) != config.num_districts:
             raise ValueError("Exactly one agent is required for each district")
+
+        district_ids: set[int] = set()
+        agent_ids: set[int] = set()
+        for setup in config.agents:
+            if not isinstance(setup, AgentSetup):
+                raise ValueError("All entries in agents must be AgentSetup objects")
+            if setup.agent_type not in AGENT_PERSONAS:
+                raise ValueError(f"Unknown agent type: {setup.agent_type}")
+            if isinstance(setup.district_id, bool) or not isinstance(setup.district_id, int):
+                raise ValueError("district_id must be an integer")
+            if not (0 <= setup.district_id < config.num_districts):
+                raise ValueError(f"Invalid district_id: {setup.district_id}")
+            if setup.district_id in district_ids:
+                raise ValueError(f"Duplicate district_id: {setup.district_id}")
+            district_ids.add(setup.district_id)
+
+            if isinstance(setup.agent_id, bool) or not isinstance(setup.agent_id, int):
+                raise ValueError("agent_id must be an integer")
+            if setup.agent_id in agent_ids:
+                raise ValueError(f"Duplicate agent_id: {setup.agent_id}")
+            agent_ids.add(setup.agent_id)
+
+            self._check_rate("influence_rate", setup.influence_rate)
+            self._check_rate("resistance_rate", setup.resistance_rate)
+            weights = setup.user_criteria_weights
+            if not isinstance(weights, dict):
+                raise ValueError("user_criteria_weights must be a dictionary")
+            if weights:
+                if set(weights) != set(URBAN_CRITERIA):
+                    raise ValueError("User weights must include E, P, A, L, and S")
+                for criterion, weight in weights.items():
+                    self._check_rate(f"weight {criterion}", weight)
+                if not isclose(sum(weights.values()), 1.0, abs_tol=1e-6):
+                    raise ValueError("User criteria weights must sum to 1")
+
+        for setup in config.agents:
+            if not isinstance(setup.neighbor_ids, list):
+                raise ValueError("neighbor_ids must be a list")
+            if len(set(setup.neighbor_ids)) != len(setup.neighbor_ids):
+                raise ValueError("neighbor_ids must not contain duplicates")
+            if setup.agent_id in setup.neighbor_ids:
+                raise ValueError("An agent cannot be its own neighbor")
+            if any(
+                isinstance(neighbor_id, bool)
+                or not isinstance(neighbor_id, int)
+                or neighbor_id not in agent_ids
+                for neighbor_id in setup.neighbor_ids
+            ):
+                raise ValueError("neighbor_ids must reference existing agents")
+
+    @staticmethod
+    def _check_rate(name: str, value: float) -> None:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(value)
+            or not 0 <= value <= 1
+        ):
+            raise ValueError(f"{name} must be a finite number between 0 and 1")
