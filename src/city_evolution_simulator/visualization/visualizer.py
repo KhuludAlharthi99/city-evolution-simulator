@@ -1,21 +1,15 @@
-"""
-Result Visualization module.
-
-Produces the before/after maps ( color scheme)
-and computes the map-level and agent-level evaluation metrics 
-
-  - Spatial Clustering Index
-  - Land-Use Distribution Change (Table 5.4)
-  - Agent Diversity / Convergence (Euclidean distance between belief
-    weight vectors)
-
-See VisualizationBase in interfaces.py for the exact contract and formulas.
-"""
-
 
 import os
+import sys
+from pathlib import Path
+
+for _parent in Path(__file__).resolve().parents:
+    if (_parent / "city_evolution_simulator").is_dir():
+        if str(_parent) not in sys.path:
+            sys.path.insert(0, str(_parent))
+        break
+
 import numpy as np
-import matplotlib.pyplot as plt
 
 from city_evolution_simulator.interfaces import (
     VisualizationBase,
@@ -23,95 +17,30 @@ from city_evolution_simulator.interfaces import (
     DistrictAgent,
     SimulationState,
     URBAN_CRITERIA,
+    CityEnvironmentBase,
 )
 
 
 class CityVisualization(VisualizationBase):
-    """
-    Handles maps and evaluation metrics for the city simulation.
-    """
-
-    LAND_USE_COLORS = {
-        "residential": (1.0, 0.84, 0.0),
-        "commercial": (0.12, 0.56, 1.0),
-        "industrial": (0.5, 0.5, 0.5),
-        "green": (0.13, 0.55, 0.13),
-        "mixed_use": (0.86, 0.08, 0.23),
-    }
 
     def __init__(self, output_dir: str = "outputs"):
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 
-
-    def _land_use_grid(self, city: CityState) -> np.ndarray:
-        """
-        Convert CityState.cells into a 2D array of land-use labels.
-        """
+    def _land_use_grid(
+        self,
+        city: CityState,
+    ) -> np.ndarray:
 
         return np.array([
             [cell.land_use for cell in row]
             for row in city.cells
         ])
 
-
-    def render_map(
-        self,
-        city: CityState,
-        title: str,
-    ):
-        """
-        Draw the city land-use grid, save it as a PNG,
-        and return the saved file path.
-        """
-
-        grid = self._land_use_grid(city)
-
-        h, w = grid.shape
-        rgb_grid = np.zeros((h, w, 3))
-
-        for land_type, rgb in self.LAND_USE_COLORS.items():
-            rgb_grid[grid == land_type] = rgb
-
-        fig, ax = plt.subplots(figsize=(8, 8))
-
-        ax.imshow(rgb_grid)
-        ax.set_title(title)
-        ax.axis("off")
-
-        filename = (
-            title.lower()
-            .replace(" ", "_")
-            .replace("(", "")
-            .replace(")", "")
-            + ".png"
-        )
-
-        file_path = os.path.join(
-            self.output_dir,
-            filename,
-        )
-
-        fig.savefig(
-            file_path,
-            bbox_inches="tight",
-        )
-
-        plt.close(fig)
-
-        return file_path
-
-
     def compute_clustering_index(
         self,
         city: CityState,
     ) -> float:
-        """
-        Calculate a simple spatial clustering index.
-
-        For each cell, compare its four direct neighbors and calculate
-        the proportion that share the same land-use type.
-        """
 
         grid = self._land_use_grid(city)
 
@@ -125,38 +54,40 @@ class CityVisualization(VisualizationBase):
 
                 current_type = grid[r, c]
 
+                if current_type == "no_data":
+                    continue
+
                 for dr, dc in (
                     (-1, 0),
                     (1, 0),
                     (0, -1),
                     (0, 1),
                 ):
+
                     nr = r + dr
                     nc = c + dc
 
                     if 0 <= nr < h and 0 <= nc < w:
 
+                        neighbor_type = grid[nr, nc]
+
+                        if neighbor_type == "no_data":
+                            continue
+
                         total_neighbors += 1
 
-                        if grid[nr, nc] == current_type:
-                            matching_neighbors += 1
+                    if neighbor_type == current_type:
+                     matching_neighbors += 1
 
         if total_neighbors == 0:
             return 0.0
 
-        return float(
-            matching_neighbors / total_neighbors
-        )
-
+        return matching_neighbors / total_neighbors
 
     def compute_land_use_distribution(
         self,
         city: CityState,
     ) -> dict[str, float]:
-        """
-        Calculate the percentage of cells belonging to
-        each land-use type.
-        """
 
         grid = self._land_use_grid(city)
 
@@ -169,30 +100,16 @@ class CityVisualization(VisualizationBase):
 
         return {
             str(land_type):
-                float(count) / total_cells * 100.0
+                float(count) / total_cells * 100
 
             for land_type, count
             in zip(unique, counts)
         }
 
-
     def compute_diversity_convergence(
         self,
         agents: list[DistrictAgent],
     ) -> dict[str, float]:
-        """
-        Calculate personality diversity and convergence.
-
-        Diversity:
-            Mean pairwise Euclidean distance between agent
-            personality-weight vectors.
-
-        Convergence:
-            1 / (1 + diversity)
-
-        Higher convergence means agent personalities have
-        become more similar.
-        """
 
         if len(agents) < 2:
             return {
@@ -213,11 +130,11 @@ class CityVisualization(VisualizationBase):
         for i in range(len(vectors)):
             for j in range(i + 1, len(vectors)):
 
-                distance = np.linalg.norm(
-                    vectors[i] - vectors[j]
+                distances.append(
+                    np.linalg.norm(
+                        vectors[i] - vectors[j]
+                    )
                 )
-
-                distances.append(distance)
 
         diversity = float(
             np.mean(distances)
@@ -232,15 +149,11 @@ class CityVisualization(VisualizationBase):
             "convergence": convergence,
         }
 
-
     def render_summary(
         self,
         history: list[SimulationState],
+        environment: CityEnvironmentBase,
     ) -> dict:
-        """
-        Generate before/after maps and evaluation metrics
-        for a completed simulation.
-        """
 
         if not history:
             return {}
@@ -248,14 +161,26 @@ class CityVisualization(VisualizationBase):
         initial_state = history[0]
         final_state = history[-1]
 
-        initial_map = self.render_map(
-            initial_state.city,
-            "Initial City State",
+        initial_path = os.path.join(
+            self.output_dir,
+            "initial_city_state.png",
         )
 
-        final_map = self.render_map(
+        final_path = os.path.join(
+            self.output_dir,
+            "final_city_state.png",
+        )
+
+        initial_map = environment.render_city_map(
+            initial_state.city,
+            "Initial City State",
+            initial_path,
+        )
+
+        final_map = environment.render_city_map(
             final_state.city,
             "Final City State",
+            final_path,
         )
 
         return {
@@ -292,3 +217,29 @@ class CityVisualization(VisualizationBase):
                     final_state.agents
                 ),
         }
+
+
+if __name__ == "__main__":
+    from types import SimpleNamespace as NS
+
+    types = [
+        ["residential", "residential", "commercial"],
+        ["residential", "no_data",     "commercial"],
+        ["industrial",  "industrial",  "park"],
+    ]
+    fake_city = NS(
+        cells=[[NS(land_use=t) for t in row] for row in types]
+    )
+
+    rng = np.random.default_rng(0)
+    fake_agents = [
+        NS(personality_weights={c: float(rng.random()) for c in URBAN_CRITERIA})
+        for _ in range(4)
+    ]
+
+    viz = CityVisualization(output_dir="outputs")
+
+    print("Clustering index:       ", viz.compute_clustering_index(fake_city))
+    print("Land-use distribution:  ", viz.compute_land_use_distribution(fake_city))
+    print("Diversity/convergence:  ", viz.compute_diversity_convergence(fake_agents))
+    print("\nOK: visualizer works.")
