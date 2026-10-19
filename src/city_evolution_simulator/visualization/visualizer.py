@@ -1,19 +1,14 @@
-"""
-Result Visualization module.
-Owner: _assign name_
-
-Produces the before/after maps (Figures 5.1/5.2, Table 5.1 color scheme)
-and computes the map-level and agent-level evaluation metrics from
-Section 5.3.1:
-  - Spatial Clustering Index
-  - Land-Use Distribution Change (Table 5.4)
-  - Agent Diversity / Convergence (Euclidean distance between belief
-    weight vectors)
-
-See VisualizationBase in interfaces.py for the exact contract and formulas.
-"""
 
 import os
+import sys
+from pathlib import Path
+
+for _parent in Path(__file__).resolve().parents:
+    if (_parent / "city_evolution_simulator").is_dir():
+        if str(_parent) not in sys.path:
+            sys.path.insert(0, str(_parent))
+        break
+
 import numpy as np
 
 from city_evolution_simulator.interfaces import (
@@ -32,7 +27,6 @@ class CityVisualization(VisualizationBase):
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 
-
     def _land_use_grid(
         self,
         city: CityState,
@@ -42,7 +36,6 @@ class CityVisualization(VisualizationBase):
             [cell.land_use for cell in row]
             for row in city.cells
         ])
-
 
     def compute_clustering_index(
         self,
@@ -91,7 +84,6 @@ class CityVisualization(VisualizationBase):
 
         return matching_neighbors / total_neighbors
 
-
     def compute_land_use_distribution(
         self,
         city: CityState,
@@ -113,7 +105,6 @@ class CityVisualization(VisualizationBase):
             for land_type, count
             in zip(unique, counts)
         }
-
 
     def compute_diversity_convergence(
         self,
@@ -157,7 +148,6 @@ class CityVisualization(VisualizationBase):
             "diversity": diversity,
             "convergence": convergence,
         }
-
 
     def render_summary(
         self,
@@ -227,3 +217,30 @@ class CityVisualization(VisualizationBase):
                     final_state.agents
                 ),
         }
+
+
+if __name__ == "__main__":
+    from types import SimpleNamespace as NS
+
+    types = [
+        ["residential", "residential", "commercial"],
+        ["residential", "no_data",     "commercial"],
+        ["industrial",  "industrial",  "park"],
+    ]
+    fake_city = NS(
+        cells=[[NS(land_use=t) for t in row] for row in types]
+    )
+
+   
+    rng = np.random.default_rng(0)
+    fake_agents = [
+        NS(personality_weights={c: float(rng.random()) for c in URBAN_CRITERIA})
+        for _ in range(4)
+    ]
+
+    viz = CityVisualization(output_dir="outputs")
+
+    print("Clustering index:       ", viz.compute_clustering_index(fake_city))
+    print("Land-use distribution:  ", viz.compute_land_use_distribution(fake_city))
+    print("Diversity/convergence:  ", viz.compute_diversity_convergence(fake_agents))
+    print("\nOK: visualizer works.")
