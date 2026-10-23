@@ -9,4 +9,3 @@ num_districts: 5
 max_iterations: 30
 alpha: 0.5
 random_seed: 42
-  
