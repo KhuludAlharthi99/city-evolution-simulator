@@ -3,6 +3,8 @@
 ########
 
 from copy import deepcopy
+import random
+import numpy as np
 import os
 
 from city_evolution_simulator.interfaces import (
@@ -21,6 +23,7 @@ from city_evolution_simulator.visualization import CityVisualization
 
 MAP_PATH = "data/taif_map.osm"
 ROUNDS = 30
+TEST_SIMULATION_SEED = 50
 
 AGENT_TYPES = [
     "economic_growth",
@@ -100,6 +103,8 @@ def main():
         random_seed=42,
         agents=[],
     )
+    random.seed(TEST_SIMULATION_SEED)
+    #np.random.seed(config.random_seed)
 
     print("\nGenerating city...")
 
@@ -394,7 +399,7 @@ def main():
             )
         )
 
-
+   ###end of simulation loop
     
     # VISUALIZATION
     
@@ -405,6 +410,15 @@ def main():
     history,
     environment,
 )
+    
+    # GENERATE TEST GRAPHS
+    figure_paths = visualization.render_test_figures(
+        history
+    )
+
+    print("\nGenerated test graphs:")
+    for figure_name, figure_path in figure_paths.items():
+        print(f"  {figure_name}: {figure_path}")
 
 
     
@@ -492,6 +506,17 @@ def main():
 
     assert os.path.exists(
         results["initial_map"]
+    )
+    assert os.path.exists(
+    figure_paths["land_use_figure"]
+    )
+
+    assert os.path.exists(
+        figure_paths["behavior_figure"]
+    )
+
+    assert os.path.exists(
+        figure_paths["clustering_figure"]
     )
 
     
