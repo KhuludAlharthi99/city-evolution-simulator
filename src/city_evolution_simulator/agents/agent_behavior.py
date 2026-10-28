@@ -61,15 +61,15 @@ PERSONALITY_WEIGHTS = {
 
     "residential_wellbeing": {
         "E": 0.05,
-        "P": 0.15,
+        "P": 0.10,
         "A": 0.10,
-        "L": 0.55,
+        "L": 0.60,
         "S": 0.15,
     },
 
     "mobility_oriented": {
-        "E": 0.10,
-        "P": 0.05,
+        "E": 0.05,
+        "P": 0.10,
         "A": 0.60,
         "L": 0.10,
         "S": 0.15,
@@ -319,7 +319,7 @@ class DistrictAgentBehavior(AgentBehaviorBase):
         road_count = 0.0
         transport_hub_count = 0.0
 
-        # Green / Livability
+        # Green 
         park_count = 0.0
         green_area_count = 0.0
         green_corridor_count = 0.0
@@ -376,7 +376,7 @@ class DistrictAgentBehavior(AgentBehaviorBase):
                 0.0,
             )
 
-            # Green / Livability
+            # Green 
             park_count += features.get("parks", 0.0)
             green_area_count += features.get(
                 "green_areas",
@@ -465,13 +465,15 @@ class DistrictAgentBehavior(AgentBehaviorBase):
             office_count=office_count,
             industrial_count=industrial_count,
             total=total,
-            main_road_accessibility=main_road_accessibility,
             use_saturation=USE_SATURATION,
         )
 
         pollution_level = calculate_pollution(
             road_count=road_count,
             industrial_count=industrial_count,
+            park_count=park_count,
+            green_area_count=green_area_count,
+            green_corridor_count=green_corridor_count,
             total=total,
             use_saturation=USE_SATURATION,
         )
@@ -486,9 +488,6 @@ class DistrictAgentBehavior(AgentBehaviorBase):
 
         livability = calculate_livability(
             residential_count=residential_count,
-            park_count=park_count,
-            green_area_count=green_area_count,
-            green_corridor_count=green_corridor_count,
             total=total,
             use_saturation=USE_SATURATION,
         )

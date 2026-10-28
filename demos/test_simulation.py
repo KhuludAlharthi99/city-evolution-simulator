@@ -130,22 +130,43 @@ def main():
 
 
      
-    #FIXED AGENT INPUT
+    #FIXED AGENT INPUT (economic prioratized - example scenario 1)
     influence_rates = [
-        0.80,
-        0.60,
-        0.70,
-        0.50,
-        0.65,
+        0.80, #economic_grouth
+        0.60, #Residential Wellbeing
+        0.70, #Mobility Oriented
+        0.50, #green
+        0.65, # Industrial Productivity
     ]
 
     resistance_rates = [
-        0.30,
-        0.50,
-        0.40,
-        0.60,
-        0.45,
+        0.30, ##economic_grouth
+        0.50, ##Residential Wellbeing
+        0.40, ##Mobility Oriented
+        0.60, #green
+        0.45, #Industrial Productivity
     ]
+
+
+    ####
+    # FIXED AGENT INPUT (green prioratized - example scenario 2)
+    #influence_rates = [
+     #   0.55,  # Economic Growth
+     #   0.60,  # Residential Wellbeing
+     #   0.65,  # Mobility Oriented
+     #   0.85,  # Green  <-- highest influence
+      #  0.60,  # Industrial Productivity
+  # ]
+
+   # resistance_rates = [
+    #    0.50,  # Economic Growth
+     #   0.50,  # Residential Wellbeing
+     #   0.45,  # Mobility Oriented
+      #  0.25,  # Green  <-- lower resistance
+     #   0.50,  # Industrial Productivity
+  # ]
+
+    ####
 
     config.agents = [
         AgentSetup(

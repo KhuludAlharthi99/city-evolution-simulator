@@ -391,6 +391,69 @@ def save_simulation_log(
         "no_data",
     ]
 
+    criteria_order = [
+        "E",
+        "P",
+        "A",
+        "L",
+        "S",
+    ]
+
+    # -----------------------------------------------------
+    # Save user preferences once
+    # -----------------------------------------------------
+
+    user_criteria_weights = {}
+
+    if config.agents:
+        user_criteria_weights = dict(
+            config.agents[0].user_criteria_weights
+            or {}
+        )
+
+
+    # -----------------------------------------------------
+    # Save static agent configuration once
+    # -----------------------------------------------------
+
+    scenario_agents = []
+
+    for setup in config.agents:
+
+        scenario_agents.append({
+
+            "agent_id":
+                setup.agent_id,
+
+            "agent_type":
+                setup.agent_type,
+
+            "district_id":
+                setup.district_id,
+
+            "neighbor_ids":
+                list(
+                    setup.neighbor_ids
+                ),
+
+            "influence_rate":
+                setup.influence_rate,
+
+            "resistance_rate":
+                setup.resistance_rate,
+
+            "initial_personality_weights":
+                dict(
+                    PERSONALITY_WEIGHTS[
+                        setup.agent_type
+                    ]
+                ),
+        })
+
+
+    # -----------------------------------------------------
+    # Top-level log structure
+    # -----------------------------------------------------
 
     log_data = {
 
@@ -416,8 +479,24 @@ def save_simulation_log(
 
             "random_seed":
                 config.random_seed,
+
+            "criteria_order":
+                criteria_order,
         },
 
+        "scenario": {
+
+            "map_source":
+                str(
+                    config.map_source
+                ),
+
+            "user_criteria_weights":
+                user_criteria_weights,
+
+            "agents":
+                scenario_agents,
+        },
 
         "rounds": [],
     }
@@ -428,10 +507,6 @@ def save_simulation_log(
     # -----------------------------------------------------
 
     for state in history:
-
-        # ---------------------------------------------
-        # Spatial metrics
-        # ---------------------------------------------
 
         clustering = (
             visualization
@@ -462,10 +537,6 @@ def save_simulation_log(
         }
 
 
-        # ---------------------------------------------
-        # Behavioral metrics
-        # ---------------------------------------------
-
         behavior = (
             visualization
             .compute_diversity_convergence(
@@ -474,12 +545,50 @@ def save_simulation_log(
         )
 
 
-        # ---------------------------------------------
-        # Agents
-        # ---------------------------------------------
+        round_entry = {
 
-        round_agents = []
+            "round":
+                state.step,
 
+            "metrics": {
+
+                "clustering_index":
+                    clustering,
+
+                "land_use_distribution":
+                    land_use_distribution,
+
+                "agent_diversity":
+                    behavior[
+                        "diversity"
+                    ],
+
+                "agent_convergence":
+                    behavior[
+                        "convergence"
+                    ],
+            },
+
+            "agents": [],
+        }
+
+
+        # Round 0 is the initial state before actions
+        # and Cultural Evolution.
+        if state.step == 0:
+
+            log_data[
+                "rounds"
+            ].append(
+                round_entry
+            )
+
+            continue
+
+
+        # ---------------------------------------------
+        # Only save data that changes each round
+        # ---------------------------------------------
 
         for agent in state.agents:
 
@@ -501,9 +610,6 @@ def save_simulation_log(
             )
 
 
-            # Round 0 happens before any Cultural
-            # Evolution round, so these attributes may
-            # not exist yet.
             weights_before = (
                 getattr(
                     agent,
@@ -522,34 +628,14 @@ def save_simulation_log(
             )
 
 
-            agent_data = {
+            round_entry[
+                "agents"
+            ].append({
 
                 "agent_id":
                     agent.agent_id,
 
-                "agent_type":
-                    agent.agent_type,
-
-                "district_id":
-                    agent.district_id,
-
-                "neighbor_ids":
-                    list(
-                        agent.neighbor_ids
-                    ),
-
-                "influence_rate":
-                    agent.influence_rate,
-
-                "resistance_rate":
-                    agent.resistance_rate,
-
-
-                # ---------------------------------
-                # Personality weights
-                # ---------------------------------
-
-                "weights_before_cultural_evolution":
+                "weights_before":
                     (
                         dict(
                             weights_before
@@ -559,7 +645,7 @@ def save_simulation_log(
                         else None
                     ),
 
-                "weights_after_cultural_evolution":
+                "weights_after":
                     (
                         dict(
                             weights_after
@@ -568,18 +654,6 @@ def save_simulation_log(
                         is not None
                         else None
                     ),
-
-
-                # Current personality at the saved state.
-                "current_personality_weights":
-                    dict(
-                        agent.personality_weights
-                    ),
-
-
-                # ---------------------------------
-                # Actions
-                # ---------------------------------
 
                 "initial_action":
                     (
@@ -601,51 +675,14 @@ def save_simulation_log(
                         if final_action
                         else []
                     ),
-            }
+            })
 
-
-            round_agents.append(
-                agent_data
-            )
-
-
-        # ---------------------------------------------
-        # Save round
-        # ---------------------------------------------
 
         log_data[
             "rounds"
-        ].append({
-
-            "round":
-                state.step,
-
-
-            "metrics": {
-
-                "clustering_index":
-                    clustering,
-
-                "land_use_distribution":
-                    land_use_distribution,
-
-                # These are kept for project evaluation.
-                # They are not shown to the end user.
-                "agent_diversity":
-                    behavior[
-                        "diversity"
-                    ],
-
-                "agent_convergence":
-                    behavior[
-                        "convergence"
-                    ],
-            },
-
-
-            "agents":
-                round_agents,
-        })
+        ].append(
+            round_entry
+        )
 
 
     # -----------------------------------------------------
@@ -661,7 +698,7 @@ def save_simulation_log(
         json.dump(
             log_data,
             file,
-            indent=4,
+            indent=2,
             ensure_ascii=False,
             default=str,
         )

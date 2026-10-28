@@ -33,39 +33,20 @@ def calculate_economic_value(
     office_count,
     industrial_count,
     total,
-    main_road_accessibility,
     use_saturation=False,
 ):
-    """
-    E =
-        Commercial Activity
-        + Industrial Activity
-        + Main Road Accessibility
-        --------------------------------
-                     3
-    """
-
-    commercial_activity = normalize_density(
+    economic_count = (
         shop_count
         + commercial_building_count
-        + office_count,
+        + office_count
+        + industrial_count
+    )
+
+    return normalize_density(
+        economic_count,
         total,
         use_saturation,
     )
-
-    industrial_activity = normalize_density(
-        industrial_count,
-        total,
-        use_saturation,
-    )
-
-    economic_value = (
-        commercial_activity
-        + industrial_activity
-        + main_road_accessibility
-    ) / 3.0
-
-    return economic_value
 
 
 # =========================================================
@@ -75,33 +56,51 @@ def calculate_economic_value(
 def calculate_pollution(
     road_count,
     industrial_count,
+    park_count,
+    green_area_count,
+    green_corridor_count,
     total,
     use_saturation=False,
 ):
     """
-    P =
-        Road Exposure
-        + Industrial Exposure
-        ----------------------
-                  2
+    P = Pollution Pressure
+
+    Pollution sources:
+        roads + industrial units
+
+    Green mitigation:
+        parks + green areas + green corridors
+
+    Lower P is better.
     """
 
-    road_exposure = normalize_density(
-        road_count,
+    pollution_source_count = (
+        road_count
+        + industrial_count
+    )
+
+    pollution_sources = normalize_density(
+        pollution_source_count,
         total,
         use_saturation,
     )
 
-    industrial_exposure = normalize_density(
-        industrial_count,
+    green_count = (
+        park_count
+        + green_area_count
+        + green_corridor_count
+    )
+
+    green_mitigation = normalize_density(
+        green_count,
         total,
         use_saturation,
     )
 
-    pollution = (
-        road_exposure
-        + industrial_exposure
-    ) / 2.0
+    pollution = max(
+        0.0,
+        pollution_sources - green_mitigation,
+    )
 
     return pollution
 
@@ -118,31 +117,26 @@ def calculate_accessibility(
     use_saturation=False,
 ):
     """
-    A =
-        Road Access
-        + Transport Hub Access
-        + City Center Accessibility
-        ---------------------------
-                    3
+    A = Accessibility Density
+
+    Accessibility features:
+        roads + public transport hubs
+
+    center_accessibility is kept as a parameter for compatibility,
+    but should only be included after it is normalized to the
+    same scale as the other criteria.
     """
 
-    road_access = normalize_density(
-        road_count,
+    accessibility_count = (
+        road_count
+        + transport_hub_count
+    )
+
+    accessibility = normalize_density(
+        accessibility_count,
         total,
         use_saturation,
     )
-
-    transport_hub_access = normalize_density(
-        transport_hub_count,
-        total,
-        use_saturation,
-    )
-
-    accessibility = (
-        road_access
-        + transport_hub_access
-        + center_accessibility
-    ) / 3.0
 
     return accessibility
 
@@ -153,44 +147,16 @@ def calculate_accessibility(
 
 def calculate_livability(
     residential_count,
-    park_count,
-    green_area_count,
-    green_corridor_count,
     total,
     use_saturation=False,
 ):
-    """
-    L =
-        Residential Density
-        + Green Density
-        -------------------
-                 2
-    """
-
     residential_density = normalize_density(
         residential_count,
         total,
         use_saturation,
     )
 
-    green_count = (
-        park_count
-        + green_area_count
-        + green_corridor_count
-    )
-
-    green_density = normalize_density(
-        green_count,
-        total,
-        use_saturation,
-    )
-
-    livability = (
-        residential_density
-        + green_density
-    ) / 2.0
-
-    return livability
+    return residential_density
 
 
 # =========================================================
@@ -206,44 +172,26 @@ def calculate_services(
     use_saturation=False,
 ):
     """
-    S =
-        School Access
-        + Healthcare Access
-        + Worship Access
-        + Commercial Service Access
-        ----------------------------
-                     4
+    S = Service Density
+
+    Services include:
+        - schools
+        - hospitals
+        - worship places
+        - commercial amenities
     """
 
-    school_access = normalize_density(
-        school_count,
+    service_count = (
+        school_count
+        + hospital_count
+        + worship_count
+        + commercial_amenities_count
+    )
+
+    services = normalize_density(
+        service_count,
         total,
         use_saturation,
     )
-
-    healthcare_access = normalize_density(
-        hospital_count,
-        total,
-        use_saturation,
-    )
-
-    worship_access = normalize_density(
-        worship_count,
-        total,
-        use_saturation,
-    )
-
-    commercial_service_access = normalize_density(
-        commercial_amenities_count,
-        total,
-        use_saturation,
-    )
-
-    services = (
-        school_access
-        + healthcare_access
-        + worship_access
-        + commercial_service_access
-    ) / 4.0
 
     return services

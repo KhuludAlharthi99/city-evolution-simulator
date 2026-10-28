@@ -45,14 +45,17 @@ class LandUseClassifier:
         and these counts are derived again whenever classification runs.
         """
 
-        residential = max(
-            0.0,
-            float(
-                features.get(
-                    "residential_buildings",
-                    0.0,
-                )
-            ),
+        residential = sum(
+            max(
+               0.0,
+               float(features.get(name, 0.0)),
+           )
+           for name in (
+               "residential_buildings",
+               "schools",
+               "hospitals",
+              "worship_places",
+            )
         )
 
         commercial = sum(
