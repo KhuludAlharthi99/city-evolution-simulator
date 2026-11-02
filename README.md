@@ -8,11 +8,14 @@ City Evolution Simulator is a simulation tool that represents a city as a grid d
 
 The simulator also includes cultural evolution, where agents interact with each other and update their behaviors over time. The simulation runs for multiple iterations, allowing the city and agent decisions to change throughout the process.
 
+The application provides a web-based interface where users can upload a city map, configure agents and urban criteria, run the simulation, and view the results through maps and visualizations.
+
 ## Features
 
 - Grid-based representation of the city.
 - District-based agents with different preferences.
 - Adaptive planning decisions based on local urban conditions.
+- Agent configuration with customizable influence and resistance rates.
 - Cultural evolution through social interaction between neighboring agents.
 - Different urban planning actions.
 - Simulation of city changes over multiple iterations.
@@ -25,7 +28,7 @@ The system is divided into six main components:
 
 | Component | Description |
 |---|---|
-| User Interaction | Handles user inputs, simulation settings, and displaying the results. |
+| User Interaction | Handles user interaction through the frontend, including map upload, agent configuration, scenario settings, simulation execution, and result display. |
 | Scenario Configuration | Manages the simulation settings and agent configurations. |
 | City Environment Generation | Creates the city grid, districts, and land-use types, and updates the city during the simulation. |
 | Agent Behavior Processing | Creates the agents, evaluates their local conditions, and selects planning actions. |
@@ -36,7 +39,7 @@ The system is divided into six main components:
 
 The simulation follows these main steps:
 
-1. The user provides the city map and simulation settings.
+1. The user uploads a city map, configures agents and urban criteria, and defines the simulation settings.
 2. The city grid, districts, and agents are initialized.
 3. Each agent evaluates its district and selects an initial planning action.
 4. Agents interact with neighboring agents through the cultural evolution module.
@@ -46,52 +49,68 @@ The simulation follows these main steps:
 
 ## Project Structure
 
-text
+```
 city-evolution-simulator/
+│
 ├── config/
 │   ├── action_bank.yaml
 │   ├── agent_personas.yaml
 │   └── default_config.yaml
 │
+├── data/
+│   ├── ui_uploads/
+│   └── taif_map.osm
+│
 ├── demos/
+│   ├── test_simulation.py
+│   ├── test_simulation_with_evaluation.py
+│   └── test_agents_action_preferences.py
 │
 ├── docs/
 │   └── architecture.md
 │
+├── evaluation/
+│   ├── computational_performance.py
+│   └── memory_usage_tracker.py
+│
 ├── src/
 │   └── city_evolution_simulator/
+│       │
 │       ├── agents/
-│       │   └── agent_behavior.py
+│       │   ├── agent_behavior.py
+│       │   └── urban_criteria.py
+│       │
 │       ├── cultural_evolution/
 │       │   └── cultural_evolution.py
+│       │
 │       ├── environment/
-│       │   └── city_generator.py
+│       │   ├── city_generator.py
+│       │   └── land_use_classifier.py
+│       │
 │       ├── scenario/
 │       │   └── scenario_config.py
-│       ├── ui/
-│       │   └── interface.py
+│       │
+│       ├── user_interaction/
+│       │   └── frontend/
+│       │       ├── api.js
+│       │       ├── App.css
+│       │       └── App.jsx
+│       │
 │       ├── visualization/
 │       │   └── visualizer.py
+│       │
 │       ├── interfaces.py
 │       └── simulation.py
 │
-├── tests/
-│   ├── conftest.py
-│   ├── test_agents.py
-│   ├── test_culture.py
-│   ├── test_environment.py
-│   ├── test_scenario.py
-│   ├── test_ui.py
-│   └── test_visualization.py
-│
+├── api_server.py
 ├── main.py
 ├── requirements.txt
-├── CONTRIBUTING.md
 ├── LICENSE
+├── CONTRIBUTING.md
 └── README.md
+```
 
-
-The project is separated into different modules based on their responsibilities. The shared data structures and interfaces are defined in interfaces.py, while simulation.py connects the main components and controls the simulation workflow.
+The project is separated into different modules based on their responsibilities. The shared data structures and interfaces are defined in interfaces.py, while simulation.py connects the main components and controls the simulation workflow. The api_server.py file provides the backend API that connects the web interface with the simulation system.
 
 ## Configuration
 
@@ -99,89 +118,84 @@ The config/ folder contains the main configuration files:
 
 - default_config.yaml — contains the default simulation settings.
 - agent_personas.yaml — contains the agent personas and their criteria weights.
-- action_bank.yaml — contains the available planning actions and their cell-cost ranges.
+- action_bank.yaml — contains the available planning actions and their descriptions.
 
 ## Technologies
 
-The project is developed using Python and the following libraries:
+The project uses the following technologies and libraries:
 
+- Python
 - NumPy
 - Pandas
 - Matplotlib
 - PyYAML
 - Pytest
 - OSMnx 
-
+- FastAPI
+- JavaScript
+- React
+- Vite
 
 ## Installation
 
 
-bash
+```bash
 git clone <repository-url>
 cd city-evolution-simulator
 python -m venv venv
+```
 
 *Windows:*
 
-bash
+```bash
 venv\Scripts\activate
+```
 
 *macOS/Linux:*
 
-bash
+```bash
 source venv/bin/activate
+```
 
+Install the required Python packages:
 
-Install the required packages:
-
-bash
+```bash
 pip install -r requirements.txt
+```
 
+Navigate to the frontend directory and install the required packages:
+
+```bash
+cd src/city_evolution_simulator/user_interaction/frontend
+npm install
+```
 
 ## Running the Simulation
 
-The main entry point of the project is main.py.
+The application consists of a backend API and a frontend interface. Both must be running to use the simulator.
 
-To run the simulator:
+### Start the Backend
 
-bash
-python main.py --config config/default_config.yaml
+From the project root directory, start the API server:
 
+```bash
+uvicorn api_server:app --reload
+```
 
-You can also override the number of iterations or the random seed:
+The backend API will run on:
 
-bash
-python main.py --config config/default_config.yaml --iterations 30 --seed 42
+```text
+http://127.0.0.1:8000
+```
 
+### Start the Frontend
 
-Available options:
+Open a new terminal, navigate to the frontend directory, and start the development server:
 
-- --config — path to the configuration file.
-- --iterations — sets the maximum number of simulation iterations.
-- --seed — sets the random seed.
-
-## Testing
-
-Tests are included for the main components of the system, including:
-
-- Agent behavior
-- Cultural evolution
-- City environment
-- Scenario configuration
-- User interface
-- Visualization
-
-To run all tests:
-
-bash
-pytest
-
-
-To run the tests for a specific module:
-
-bash
-pytest tests/test_agents.py -v
-
+```bash
+cd src/city_evolution_simulator/user_interaction/frontend
+npm run dev
+```
 
 ## License
 
