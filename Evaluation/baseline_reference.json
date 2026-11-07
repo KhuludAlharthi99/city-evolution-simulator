@@ -1,0 +1,7 @@
+{
+    "baseline_runs": 10,
+    "time_reference_seconds": 271.426142489996,
+    "memory_reference_mib": 125.80287771224975,
+    "alpha": 0.5,
+    "beta": 0.5
+}
