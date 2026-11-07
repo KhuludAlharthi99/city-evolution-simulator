@@ -1,7 +1,6 @@
 """
 Cultural Evolution module.
 
-
 Implements the belief-space influence/resistance mechanism from
 Section 4.2.5 (Algorithm 1), adapted from Alharthi et al., "Resist/Influence!
 Evolving for Co-existing Subcultures in Robot Swarms" [18].
@@ -59,7 +58,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
         # Only used for verbose output.
         self.cultural_round = 0
 
-#####################
+    #####################
+
     def get_neighbors(
         self,
         agent: DistrictAgent,
@@ -73,7 +73,7 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
             if other.agent_id in agent.neighbor_ids
         ]
 
-########################
+    ########################
 
     def apply_influence(
         self,
@@ -88,7 +88,7 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         for neighbor in neighbors:
 
-            #Original influence calculation
+            # Original influence calculation
             influence_prob = (
                 neighbor.influence_rate
                 * (1 - agent.influence_rate)
@@ -96,12 +96,13 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
             for criterion in URBAN_CRITERIA:
 
-                #Decide whether influence happens for this criterion
+                # Decide whether influence happens for this criterion
                 if random.random() < influence_prob:
 
                     current_belief = new_beliefs[criterion]
 
-                    #The neighbor's actual personality is the source of cultural influence
+                    # The neighbor's actual personality is the source
+                    # of cultural influence
                     influencer_value = (
                         neighbor.personality_weights[criterion]
                     )
@@ -121,7 +122,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         return self._normalize_weights(new_beliefs)
 
-#####################
+    #####################
+
     def apply_resistance(
         self,
         agent: DistrictAgent,
@@ -140,7 +142,7 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         old_personality = agent.personality_weights.copy()
 
-        #Original resistance calculation
+        # Original resistance calculation
         update_weight = 1 - agent.resistance_rate
 
         new_personality = {}
@@ -175,7 +177,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         return changed
 
-#######################
+    #######################
+
     def compute_convergence(
         self,
         agents: list[DistrictAgent],
@@ -210,7 +213,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         return 1.0 / (1.0 + diversity)
 
-#####################
+    #####################
+
     def apply_differentiation(
         self,
         agents: list[DistrictAgent],
@@ -254,11 +258,13 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
                 new_personality,
             ):
                 agent.personality_weights = new_personality
+                agent.belief_weights = new_personality.copy() # Keep belief state aligned with the differentiated personality.
                 changed_agent_ids.append(agent.agent_id)
 
         return changed_agent_ids
 
-#####################
+    #####################
+
     def step(
         self,
         agents: list[DistrictAgent],
@@ -266,12 +272,16 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
         """
         Perform one cultural-evolution round.
 
-        Each agent randomly selects one available neighbor.
-        The same pair cannot interact twice in the same round.
-        An agent may participate in multiple different interactions.
+        During the convergence phase:
+        - Each agent randomly selects one available neighbor.
+        - The same pair cannot interact twice in the same round.
+        - An agent may participate in multiple different interactions.
+        - Beliefs update sequentially during interaction.
+        - Resistance is applied once after all interactions.
 
-        Beliefs update sequentially during interaction.
-        Resistance is applied once after all interactions.
+        During the differentiation phase:
+        - Normal influence/resistance is paused.
+        - Agents move toward their original personalities.
         """
 
         self.cultural_round += 1
@@ -284,146 +294,163 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
                     agent.personality_weights.copy()
                 )
 
-        interacted_pairs = set()
-        influenced_agent_ids = set()
-
         self.social_transmission = []
         self.self_updates = []
-
-        #Randomize who gets the first opportunity to interact
-        interaction_order = agents.copy()
-        random.shuffle(interaction_order)
-
-        for agent in interaction_order:
-
-            neighbors = self.get_neighbors(
-                agent,
-                agents,
-            )
-
-            #Remove neighbors already paired with this agent
-            available_neighbors = [
-                neighbor
-                for neighbor in neighbors
-                if frozenset({
-                    agent.agent_id,
-                    neighbor.agent_id,
-                }) not in interacted_pairs
-            ]
-
-            if not available_neighbors:
-                continue
-
-            #Randomly choose one neighboring agent
-            selected_neighbor = random.choice(
-                available_neighbors
-            )
-
-            pair = frozenset({
-                agent.agent_id,
-                selected_neighbor.agent_id,
-            })
-
-            #Prevent this exact pair from interacting again
-            interacted_pairs.add(pair)
-
-            #Determine the main influencer
-            if agent.influence_rate >= selected_neighbor.influence_rate:
-                influencer = agent
-                influencee = selected_neighbor
-            else:
-                influencer = selected_neighbor
-                influencee = agent
-
-            if self.verbose:
-                print(
-                    f"Agent {influencer.agent_id} interacting with "
-                    f"Agent {influencee.agent_id}"
-                )
-
-            #Main influence:
-            # influencer -> influencee
-            old_beliefs = influencee.belief_weights.copy()
-
-            new_beliefs = self.apply_influence(
-                influencee,
-                [influencer],
-            )
-
-            if self._weights_changed(
-                old_beliefs,
-                new_beliefs,
-            ):
-                #Update immediately so later interactions use the newest belief space
-                influencee.belief_weights = new_beliefs
-                influenced_agent_ids.add(
-                    influencee.agent_id
-                )
-
-            #Reverse influence
-            # influencee -> influencer
-            old_beliefs = influencer.belief_weights.copy()
-
-            new_beliefs = self.apply_influence(
-                influencer,
-                [influencee],
-            )
-
-            if self._weights_changed(
-                old_beliefs,
-                new_beliefs,
-            ):
-                influencer.belief_weights = new_beliefs
-                influenced_agent_ids.add(
-                    influencer.agent_id
-                )
-
-            self.social_transmission.append(
-                (
-                    influencer.agent_id,
-                    influencee.agent_id,
-                )
-            )
-
-        #Apply resistance only after ALL interactions finish
-        for agent in agents:
-
-            if agent.agent_id not in influenced_agent_ids:
-                continue
-
-            changed = self.apply_resistance(
-                agent,
-                agent.belief_weights,
-            )
-
-            if changed:
-                self.self_updates.append(
-                    agent.agent_id
-                )
-
-        # ------------------------------------------------------------
-        # Convergence / differentiation phase switching
-        # ------------------------------------------------------------
-
-        # Measure convergence after the normal influence/resistance process.
-        convergence_before = self.compute_convergence(
-            agents
-        )
-
-        # If the agents become too similar, start differentiation.
-        if (
-            not self.differentiation_phase
-            and convergence_before >= self.differentiation_threshold
-        ):
-            self.differentiation_phase = True
-            self.differentiation_rounds = 0
-
-        
 
         differentiation_rate = 0.0
         differentiated_agent_ids = []
 
-        if self.differentiation_phase:
+        # ============================================================
+        # CONVERGENCE PHASE
+        # ============================================================
+
+        if not self.differentiation_phase:
+
+            interacted_pairs = set()
+            influenced_agent_ids = set()
+
+            # Randomize who gets the first opportunity to interact
+            interaction_order = agents.copy()
+            random.shuffle(interaction_order)
+
+            for agent in interaction_order:
+
+                neighbors = self.get_neighbors(
+                    agent,
+                    agents,
+                )
+
+                # Remove neighbors already paired with this agent
+                available_neighbors = [
+                    neighbor
+                    for neighbor in neighbors
+                    if frozenset({
+                        agent.agent_id,
+                        neighbor.agent_id,
+                    }) not in interacted_pairs
+                ]
+
+                if not available_neighbors:
+                    continue
+
+                # Randomly choose one neighboring agent
+                selected_neighbor = random.choice(
+                    available_neighbors
+                )
+
+                pair = frozenset({
+                    agent.agent_id,
+                    selected_neighbor.agent_id,
+                })
+
+                # Prevent this exact pair from interacting again
+                interacted_pairs.add(pair)
+
+                # Determine the main influencer
+                if (
+                    agent.influence_rate
+                    >= selected_neighbor.influence_rate
+                ):
+                    influencer = agent
+                    influencee = selected_neighbor
+                else:
+                    influencer = selected_neighbor
+                    influencee = agent
+
+                if self.verbose:
+                    print(
+                        f"Agent {influencer.agent_id} interacting with "
+                        f"Agent {influencee.agent_id}"
+                    )
+
+                # Main influence:
+                # influencer -> influencee
+                old_beliefs = influencee.belief_weights.copy()
+
+                new_beliefs = self.apply_influence(
+                    influencee,
+                    [influencer],
+                )
+
+                if self._weights_changed(
+                    old_beliefs,
+                    new_beliefs,
+                ):
+                    # Update immediately so later interactions use
+                    # the newest belief space
+                    influencee.belief_weights = new_beliefs
+                    influenced_agent_ids.add(
+                        influencee.agent_id
+                    )
+
+                # Reverse influence
+                # influencee -> influencer
+                old_beliefs = influencer.belief_weights.copy()
+
+                new_beliefs = self.apply_influence(
+                    influencer,
+                    [influencee],
+                )
+
+                if self._weights_changed(
+                    old_beliefs,
+                    new_beliefs,
+                ):
+                    influencer.belief_weights = new_beliefs
+                    influenced_agent_ids.add(
+                        influencer.agent_id
+                    )
+
+                self.social_transmission.append(
+                    (
+                        influencer.agent_id,
+                        influencee.agent_id,
+                    )
+                )
+
+            # Apply resistance only after ALL interactions finish
+            for agent in agents:
+
+                if agent.agent_id not in influenced_agent_ids:
+                    continue
+
+                changed = self.apply_resistance(
+                    agent,
+                    agent.belief_weights,
+                )
+
+                if changed:
+                    self.self_updates.append(
+                        agent.agent_id
+                    )
+
+            # --------------------------------------------------------
+            # Check whether convergence phase should end
+            # --------------------------------------------------------
+
+            convergence_before = self.compute_convergence(
+                agents
+            )
+
+            convergence_after = convergence_before
+
+            if (
+                convergence_before
+                >= self.differentiation_threshold
+            ):
+                self.differentiation_phase = True
+                self.differentiation_rounds = 0
+
+        # ============================================================
+        # DIFFERENTIATION PHASE
+        # ============================================================
+
+        else:
+
+            # Measure convergence before differentiation.
+            convergence_before = self.compute_convergence(
+                agents
+            )
 
             self.differentiation_rounds += 1
 
@@ -448,16 +475,24 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
                 if agent_id not in self.self_updates:
                     self.self_updates.append(agent_id)
 
-        convergence_after = self.compute_convergence(
-            agents
-        )
-        if (
-            self.differentiation_phase
-            and convergence_after <= self.convergence_threshold
+            convergence_after = self.compute_convergence(
+                agents
+            )
 
-        ):
-            self.differentiation_phase = False
-            self.differentiation_rounds = 0
+            # --------------------------------------------------------
+            # Check whether differentiation phase should end
+            # --------------------------------------------------------
+
+            if (
+                self.differentiation_phase
+                and convergence_after <= self.convergence_threshold
+            ):
+                self.differentiation_phase = False
+                self.differentiation_rounds = 0
+
+        # ============================================================
+        # Verbose output
+        # ============================================================
 
         if self.verbose:
 
@@ -534,7 +569,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
 
         return self.self_updates
 
-######################
+    ######################
+
     def _normalize_weights(
         self,
         weights: dict[str, float],
@@ -564,7 +600,8 @@ class BeliefSpaceCulturalEvolution(CulturalEvolutionBase):
             for criterion in URBAN_CRITERIA
         }
 
-#########################
+    #########################
+
     def _weights_changed(
         self,
         old_weights: dict[str, float],

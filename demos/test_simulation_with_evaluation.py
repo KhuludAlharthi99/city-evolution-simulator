@@ -40,7 +40,7 @@ from city_evolution_simulator.cultural_evolution import (
 )
 from city_evolution_simulator.visualization import CityVisualization
 
-
+DISTRICT_MODE = 5   # change to 5 or 15
 MAP_PATH = "data/taif_map.osm"
 ROUNDS = 30
 TEST_SIMULATION_SEED = 50
@@ -125,7 +125,7 @@ def run_simulation(simulation_id):
         map_source=MAP_PATH,
         grid_rows=15,
         grid_cols=15,
-        num_districts=5,
+        num_districts=DISTRICT_MODE,
         max_iterations=ROUNDS,
         alpha=1,
         random_seed=42,
@@ -165,34 +165,69 @@ def run_simulation(simulation_id):
 
 
      
-    #FIXED AGENT INPUT
+    #FIXED AGENT INPUT (economic prioratized - example scenario 1)
     influence_rates = [
-        0.80,
-        0.60,
-        0.70,
-        0.50,
-        0.65,
+        0.80, #economic_grouth
+        0.60, #Residential Wellbeing
+        0.70, #Mobility Oriented
+        0.50, #green
+        0.65, # Industrial Productivity
     ]
-
+    
     resistance_rates = [
-        0.30,
-        0.50,
-        0.40,
-        0.60,
-        0.45,
+        0.30, ##economic_grouth
+        0.50, ##Residential Wellbeing
+        0.40, ##Mobility Oriented
+        0.60, #green
+        0.45, #Industrial Productivity
     ]
+    
+    
+        #######################
+    # FIXED AGENT INPUT (green prioratized - example scenario 2)
+    #influence_rates = [
+         #0.55,  # Economic Growth
+         #0.60,  # Residential Wellbeing
+         #0.65,  # Mobility Oriented
+         #0.85,  # Green  <-- highest influence
+         #0.60,  # Industrial Productivity
+    #]
+    
+    #resistance_rates = [
+        #0.50,  # Economic Growth
+        #0.50,  # Residential Wellbeing
+        #0.45,  # Mobility Oriented
+        #0.25,  # Green  <-- lower resistance
+        #0.50,  # Industrial Productivity
+    #]
+    
+        #######################################################
+    
+    
+    ########## AGENT SETUP FOR DIFFERENT DISTRICT MODES ##########
+
+    if DISTRICT_MODE == 5:
+        agent_types = AGENT_TYPES
+
+    elif DISTRICT_MODE == 15:
+        agent_types = AGENT_TYPES * 3
+        random.shuffle(agent_types)
 
     config.agents = [
         AgentSetup(
             agent_id=i,
-            agent_type=AGENT_TYPES[i],
+            agent_type=agent_types[i],
             district_id=i,
             neighbor_ids=neighbors[i],
-            influence_rate=influence_rates[i],
-            resistance_rate=resistance_rates[i],
+            influence_rate=influence_rates[
+                AGENT_TYPES.index(agent_types[i])
+            ],
+            resistance_rate=resistance_rates[
+                AGENT_TYPES.index(agent_types[i])
+            ],
             user_criteria_weights=USER_WEIGHTS.copy(),
         )
-        for i in range(5)
+        for i in range(DISTRICT_MODE)
     ]
 
 
@@ -230,34 +265,7 @@ def run_simulation(simulation_id):
     tracker.record("SAVE INITIAL STATE")
 
 
-    # =========================================================
-    # DIAGNOSTIC TEST — ECONOMIC AGENT
-    # =========================================================
-
-    #test_agent_action_scores(
-     #  agent_behavior=agent_behavior,
-      # agent=agents[0],
-       #district=city.districts[agents[0].district_id],
-       #city=city,
-       #config=config,
-       #environment=environment,
-       #use_saturation=False,
-    #)
-
-    # =========================================================
-    # DIAGNOSTIC TEST — INDUSTRIAL AGENT
-    # =========================================================
-
-    #test_agent_action_scores(
-     #  agent_behavior=agent_behavior,
-      # agent=agents[4],
-       #district=city.districts[agents[4].district_id],
-       #city=city,
-       #config=config,
-       #environment=environment,
-       #use_saturation=False,
-    #)
-    #raise SystemExit
+    
 
 
      
@@ -565,8 +573,8 @@ def run_simulation(simulation_id):
     # BASIC CHECKS
     
 
-    assert len(city.districts) == 5
-    assert len(agents) == 5
+    assert len(city.districts) == DISTRICT_MODE
+    assert len(agents) == DISTRICT_MODE
     assert len(history) == ROUNDS + 1
 
     assert os.path.exists(

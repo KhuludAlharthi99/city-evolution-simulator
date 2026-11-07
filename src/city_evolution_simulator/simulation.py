@@ -8,6 +8,8 @@ The frontend/API is responsible for collecting user input.
 This class only coordinates:
 City Environment -> Agents -> Cultural Evolution -> City Update -> Results.
 """
+import random
+import numpy as np
 
 from copy import deepcopy
 
@@ -40,6 +42,10 @@ class Simulation:
         config: ScenarioConfig,
         city: CityState | None = None,
     ):
+
+        random.seed(config.random_seed)
+        np.random.seed(config.random_seed)
+
         """Run the complete simulation and return history + results."""
 
         if city is None:

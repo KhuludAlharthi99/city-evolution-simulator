@@ -7,7 +7,7 @@ map_source: ""            # TODO: path to city map / OSM extract, or leave
                            # for early testing
 grid_rows: 15
 grid_cols: 15
-num_districts: 5
+num_districts: 15 #or 5
 max_iterations: 30
 alpha: 0.5
 random_seed: 42

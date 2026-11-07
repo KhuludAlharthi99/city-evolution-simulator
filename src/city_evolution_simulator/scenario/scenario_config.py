@@ -20,6 +20,7 @@ from math import isclose, isfinite
 from pathlib import Path
 
 import yaml
+DISTRICT_MODE = 5   # change to 5 or 15
 
 from city_evolution_simulator.interfaces import (
     AGENT_PERSONAS,
@@ -190,6 +191,7 @@ class CityScenarioConfig(ScenarioConfigBase):
         # Build ScenarioConfig
         # ---------------------------------------------------------
 
+        values["num_districts"] = DISTRICT_MODE
         return ScenarioConfig(
             map_source=selected_map,
             agents=list(agent_setups),
@@ -319,7 +321,12 @@ class CityScenarioConfig(ScenarioConfigBase):
 
         district_ids: set[int] = set()
         agent_ids: set[int] = set()
-        agent_types: set[str] = set()
+       #agent_types: set[str] = set()
+        agent_type_counts = {
+            agent_type:0
+            for agent_type in AGENT_PERSONAS
+        }
+      
 
         # ---------------------------------------------------------
         # Validate every AgentSetup
@@ -348,19 +355,9 @@ class CityScenarioConfig(ScenarioConfigBase):
                     f"{setup.agent_type}"
                 )
 
-            # Each predefined personality may be used only once.
-            if (
-                setup.agent_type
-                in agent_types
-            ):
-                raise ValueError(
-                    "Duplicate agent personality: "
-                    f"{setup.agent_type}"
-                )
-
-            agent_types.add(
-                setup.agent_type
-            )
+            
+            agent_type_counts[setup.agent_type] += 1
+          
 
             # -----------------------------------------------------
             # Validate district ID
@@ -493,6 +490,15 @@ class CityScenarioConfig(ScenarioConfigBase):
                     raise ValueError(
                         "User criteria weights must sum to 1"
                     )
+
+        expected_count = 1 if DISTRICT_MODE == 5 else 3
+
+        for agent_type, count in agent_type_counts.items():
+            if count != expected_count:
+                raise ValueError(
+                    f"{agent_type} must be assigned exactly "
+                    f"{expected_count} time(s)"
+              )        
 
         # ---------------------------------------------------------
         # Validate neighbor IDs
