@@ -60,7 +60,7 @@ class CityEnvironment(CityEnvironmentBase):
 
         "Build Commercial Center": {
            "commercial_buildings": 1.0,
-           "commercial_amenities": 1.0,
+          # "commercial_amenities": 1.0,
         },
 
         "Remove Shop": {
@@ -77,7 +77,7 @@ class CityEnvironment(CityEnvironmentBase):
 
         "Build Industrial Zone": {
              "industrial_units": 1.0,
-             "roads": 1.0,
+            # "roads": 1.0,
         },
 
         "Remove Industrial Unit": {

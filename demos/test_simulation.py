@@ -3,6 +3,8 @@ from copy import deepcopy
 import random
 import numpy as np
 import os
+from collections import Counter
+import matplotlib.pyplot as plt
 
 from city_evolution_simulator.interfaces import (
     ScenarioConfig,
@@ -18,7 +20,8 @@ from city_evolution_simulator.cultural_evolution import (
 from city_evolution_simulator.visualization import CityVisualization
 
 DISTRICT_MODE = 15
-MAP_PATH = "data/taif_map.osm"
+#MAP_PATH = "data/taif_map.osm" #chose this to test Taif map
+MAP_PATH = "data/jeddah_map.osm" #chose this to Test jeddah map
 ROUNDS = 30
 TEST_SIMULATION_SEED = 50
 
@@ -126,8 +129,9 @@ def main():
         )
 
 
-     
+    
     #FIXED AGENT INPUT (economic prioratized - example scenario 1)
+    '''
     influence_rates = [
         0.80, #economic_grouth
         0.60, #Residential Wellbeing
@@ -143,25 +147,30 @@ def main():
         0.60, #green
         0.45, #Industrial Productivity
     ]
+    '''
+    
+    
 
 
     ####
     # FIXED AGENT INPUT (green prioratized - example scenario 2)
-    #influence_rates = [
-     #   0.55,  # Economic Growth
-     #   0.60,  # Residential Wellbeing
-     #   0.65,  # Mobility Oriented
-     #   0.85,  # Green  <-- highest influence
-      #  0.60,  # Industrial Productivity
-  # ]
+    
+    influence_rates = [
+        0.55,  # Economic Growth
+        0.60,  # Residential Wellbeing
+        0.65,  # Mobility Oriented
+        0.85,  # Green  <-- highest influence
+        0.60,  # Industrial Productivity
+    ]
 
-   # resistance_rates = [
-    #    0.50,  # Economic Growth
-     #   0.50,  # Residential Wellbeing
-     #   0.45,  # Mobility Oriented
-      #  0.25,  # Green  <-- lower resistance
-     #   0.50,  # Industrial Productivity
-  # ]
+    resistance_rates = [
+        0.50,  # Economic Growth
+        0.50,  # Residential Wellbeing
+        0.45,  # Mobility Oriented
+        0.25,  # Green  <-- lower resistance
+        0.50,  # Industrial Productivity
+   ]
+   
 
     #######################################################
 
@@ -222,7 +231,7 @@ def main():
 
 
 
-     
+    action_frequency = Counter()
     #RUN SIMULATION
 
     for step in range(1, ROUNDS + 1):
@@ -376,17 +385,65 @@ def main():
 
                 continue
 
+            # Get this agent's district
+            district = next(
+                district_item
+                for district_item in city.districts
+                if district_item.district_id == agent.district_id
+            )
 
+            # Local Performance BEFORE applying the action
+            before_criteria = agent_behavior.compute_urban_criteria(
+                district,
+                city,
+            )
+
+            before_performance = agent_behavior.compute_local_performance(
+                agent,
+                before_criteria,
+                config,
+            )
+
+            # Apply the chosen action
             environment.apply_action(
                 city,
                 action.action_name,
                 action.target_cells,
-            ) 
+            )
+
+            # Local Performance AFTER applying the action
+            after_criteria = agent_behavior.compute_urban_criteria(
+                district,
+                city,
+            )
+
+            after_performance = agent_behavior.compute_local_performance(
+                agent,
+                after_criteria,
+                config,
+            )
+
+            actual_improvement = (
+                after_performance
+                - before_performance
+            )
+
+            # Make sure the applied action actually improved LP
+            assert actual_improvement > 0, (
+                f"ERROR: Agent {agent.agent_id} applied "
+                f"{action.action_name}, but Local Performance "
+                f"did not improve. "
+                f"Improvement = {actual_improvement}"
+            )
+
+            # Count the action only after it passes the check
+            action_frequency[action.action_name] += 1
 
             print(
                 f"Agent {agent.agent_id} applied: "
                 f"{action.action_name} "
-                f"at {action.target_cells}"
+                f"at {action.target_cells} | "
+                f"Improvement = {actual_improvement:.6f}"
             )
 
 
@@ -403,7 +460,53 @@ def main():
         )
 
    ###end of simulation loop
-    
+
+
+    print("\n========== ACTION FREQUENCY SUMMARY ==========")
+
+    total_actions = sum(action_frequency.values())
+
+    for action_name, count in action_frequency.most_common():
+
+        percentage = (
+            (count / total_actions) * 100
+            if total_actions > 0
+            else 0
+       )
+
+        print(
+            f"{action_name}: "
+            f"{count} times "
+            f"({percentage:.2f}%)"
+        )
+
+    # ============================================
+    # ACTION FREQUENCY GRAPH
+    # ============================================
+
+    actions = []
+    percentages = []
+
+    for action_name, count in action_frequency.most_common():
+        actions.append(action_name)
+        percentages.append(
+            (count / total_actions) * 100
+            if total_actions > 0
+            else 0
+        )
+
+    plt.figure(figsize=(12, 6))
+    plt.bar(actions, percentages)
+    plt.title("Action Frequency Distribution")
+    plt.xlabel("Action")
+    plt.ylabel("Percentage (%)")
+    plt.xticks(rotation=45, ha="right")
+    plt.tight_layout()
+    plt.savefig("outputs/integration_test/action_frequency.png", dpi=300)
+    #plt.show()    
+
+
+
     # VISUALIZATION
     
 

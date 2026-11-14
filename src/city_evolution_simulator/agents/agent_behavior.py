@@ -68,11 +68,11 @@ PERSONALITY_WEIGHTS = {
     },
 
     "mobility_oriented": {
-        "E": 0.05,
-        "P": 0.10,
-        "A": 0.60,
-        "L": 0.10,
-        "S": 0.15,
+        "E": 0.005,
+        "P": 0.00,
+        "A": 0.985,
+        "L": 0.005,
+        "S": 0.005,
     },
 
     "green": {
@@ -83,10 +83,11 @@ PERSONALITY_WEIGHTS = {
         "S": 0.05,
     },
 
+      
     "industrial_productivity": {
-        "E": 0.65,
+        "E": 0.70,
         "P": 0.00,
-        "A": 0.25,
+        "A": 0.20,
         "L": 0.00,
         "S": 0.10,
     },
@@ -192,7 +193,7 @@ REMOVAL_ACTIONS = {
 
 
 # Easy switch for testing the saturation function.
-USE_SATURATION = False
+USE_SATURATION = True
 
 # Numerical tolerance when comparing improvements.
 EPS = 1e-9
@@ -558,7 +559,8 @@ class DistrictAgentBehavior(AgentBehaviorBase):
         )
 
         return performance
-
+    
+        
 
     # =====================================================
     # SELECT TARGET CELL
@@ -802,6 +804,7 @@ class DistrictAgentBehavior(AgentBehaviorBase):
 
         best_improvement = 0.0
         best_actions = []
+        
 
 
         for action_name in ACTION_BANK:
@@ -866,6 +869,14 @@ class DistrictAgentBehavior(AgentBehaviorBase):
                 new_performance
                 - current_performance
             )
+           # if agent.agent_id == 0:
+           #   print("\n------------------------------")
+            #  print("Action:", action_name)
+             # print("Current criteria:", district.criteria)
+              #print("New criteria:", new_criteria)
+              #print("Current performance:", current_performance)
+              #print("New performance:", new_performance)
+              #print("Improvement:", improvement)
 
 
             # New strictly better action.
