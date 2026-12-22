@@ -179,7 +179,7 @@ The application consists of a backend API and a frontend interface. Both must be
 From the project root directory, start the API server:
 
 ```bash
-uvicorn api_server:app --reload
+py -m uvicorn api_server:app --reload --port 8000 
 ```
 
 The backend API will run on:
